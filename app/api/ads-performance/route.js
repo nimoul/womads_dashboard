@@ -10,36 +10,45 @@ const getActionValue = (actions, actionType) => {
   return action ? Number(action.value) : 0;
 };
 
-// --- PACIFIC TIME DATE CALCULATOR ---
+// --- AUTH MIDDLEWARE ---
+const isAuthenticated = (request) => {
+    const authHeader = request.headers.get('authorization');
+    const validUser = process.env.DASHBOARD_USER;
+    const validPass = process.env.DASHBOARD_PASSWORD;
+    
+    if (!validUser || !validPass) return true; // Allow if env not set (testing)
+    if (!authHeader) return false;
+    
+    const expectedToken = `Bearer ${Buffer.from(`${validUser}:${validPass}`).toString('base64')}`;
+    return authHeader === expectedToken;
+};
+
+// --- DATE CALCULATOR (PACIFIC TIME) ---
 const getDateRange = (range, customStart, customEnd) => {
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
   }
 
-  // 1. Get "Today" in Pacific Time (Los Angeles)
-  // This handles the discrepancy where it might be tomorrow in UTC/EST but still today in PST
+  // Anchor to Pacific Time to match Facebook Ad Account Timezone
   const pacificString = new Date().toLocaleDateString("en-CA", { 
-    timeZone: "America/Los_Angeles" // Format: YYYY-MM-DD
+    timeZone: "America/Los_Angeles" 
   });
+  const anchor = new Date(pacificString); // 00:00:00 PT
   
-  // Create an anchor date at 00:00:00 based on the Pacific date string
-  // (We use this for arithmetic to avoid hour/minute math errors)
-  const anchor = new Date(pacificString);
   const formatDate = (date) => date.toISOString().split('T')[0];
-
   let start = new Date(anchor);
   let end = new Date(anchor);
 
   switch (range) {
     case 'Today':
-      // Start/End are Pacific Today
+      // Start/End = Today
       break;
     case 'Yesterday':
       start.setDate(anchor.getDate() - 1);
       end.setDate(anchor.getDate() - 1);
       break;
     case '7D':
-      // Facebook "Last 7 Days" usually means "Last 7 COMPLETED days" (Yesterday back 7 days)
+      // Last 7 COMPLETED days (excludes today)
       end.setDate(anchor.getDate() - 1);
       start.setDate(anchor.getDate() - 7);
       break;
@@ -56,9 +65,8 @@ const getDateRange = (range, customStart, customEnd) => {
       start.setDate(anchor.getDate() - 90);
       break;
     case 'MTD':
-      // Start of current Pacific Month
       start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-      // End is Today (to capture live data)
+      // MTD usually includes Today to see live spend
       break;
     case 'YTD':
       start = new Date(anchor.getFullYear(), 0, 1);
@@ -67,7 +75,6 @@ const getDateRange = (range, customStart, customEnd) => {
       start = new Date('2020-01-01');
       break;
     default: 
-      // Default 7D behavior
       end.setDate(anchor.getDate() - 1);
       start.setDate(anchor.getDate() - 7);
   }
@@ -75,7 +82,30 @@ const getDateRange = (range, customStart, customEnd) => {
   return { start: formatDate(start), end: formatDate(end) };
 };
 
+// --- GOOGLE TOKEN ---
+async function getGoogleAccessToken() {
+  const refresh_token = process.env.GOOGLE_ADS_REFRESH_TOKEN?.trim();
+  const client_id = process.env.GOOGLE_ADS_CLIENT_ID?.trim();
+  const client_secret = process.env.GOOGLE_ADS_CLIENT_SECRET?.trim();
+
+  if (!refresh_token || !client_id || !client_secret) return null;
+
+  try {
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id, client_secret, refresh_token, grant_type: 'refresh_token' }),
+    });
+    const data = await res.json();
+    return data.access_token;
+  } catch (e) { return null; }
+}
+
 export async function GET(request) {
+  if (!isAuthenticated(request)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   // DEBUG LOG
   const debugLog = { facebook: { status: 'Not Attempted', logs: [] }, google: { status: 'Not Attempted', logs: [] }, env: {}, dateRange: {} };
 
@@ -84,53 +114,35 @@ export async function GET(request) {
   const customStart = searchParams.get('start');
   const customEnd = searchParams.get('end');
 
-  // CALCULATE DATES (PACIFIC TIME)
+  // 1. CALCULATE DATES
   const { start: startDate, end: endDate } = getDateRange(range, customStart, customEnd);
-  debugLog.dateRange = { start: startDate, end: endDate, timezone: 'America/Los_Angeles' };
+  debugLog.dateRange = { start: startDate, end: endDate, timezone: 'PT' };
 
-  // ENV VARS
+  // 2. READ VARS
   const fbToken = process.env.FACEBOOK_ACCESS_TOKEN?.trim();
   const fbId = process.env.FACEBOOK_AD_ACCOUNT_ID?.trim();
-  
-  const gRefresh = process.env.GOOGLE_ADS_REFRESH_TOKEN?.trim();
-  const gClientId = process.env.GOOGLE_ADS_CLIENT_ID?.trim();
-  const gSecret = process.env.GOOGLE_ADS_CLIENT_SECRET?.trim();
+  const gCustId = process.env.GOOGLE_ADS_CUSTOMER_ID?.toString().replace(/\D/g, ''); 
   const gDevToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-  let gCustId = process.env.GOOGLE_ADS_CUSTOMER_ID?.toString().replace(/\D/g, ''); 
-  let gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, ''); 
+  const gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, ''); 
 
   debugLog.env = { fb: !!fbToken, google: !!gDevToken };
 
-  // --- GOOGLE TOKEN ---
-  let googleAccessToken = null;
-  if (gRefresh && gClientId && gSecret) {
-    try {
-      const res = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: gClientId, client_secret: gSecret, refresh_token: gRefresh, grant_type: 'refresh_token' }),
-      });
-      const d = await res.json();
-      googleAccessToken = d.access_token;
-    } catch (e) { debugLog.google.logs.push(`Auth Error: ${e.message}`); }
-  }
-
-  // --- FETCH ---
   const [fbData, googleData] = await Promise.all([
     // FACEBOOK
     (async () => {
       if (!fbToken || !fbId) return null;
       try {
+        // USE time_range INSTEAD OF preset TO MATCH DATES EXACTLY
         const timeRangeJSON = JSON.stringify({ since: startDate, until: endDate });
         
-        // Using v19.0
-        const url = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=account&time_increment=1&time_range=${timeRangeJSON}&fields=spend,action_values,actions&access_token=${fbToken}`;
+        // Add limit=1000 to fix 30D pagination dropping days
+        const url = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=account&time_increment=1&time_range=${timeRangeJSON}&limit=1000&fields=spend,action_values,actions&access_token=${fbToken}`;
         const res = await fetch(url);
         const json = await res.json();
         
         if (json.error) { debugLog.facebook.status = json.error.message; return null; }
 
-        const campUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_range=${timeRangeJSON}&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
+        const campUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_range=${timeRangeJSON}&limit=1000&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
         const campRes = await fetch(campUrl);
         const campJson = await campRes.json();
 
@@ -141,18 +153,22 @@ export async function GET(request) {
 
     // GOOGLE
     (async () => {
-      if (!googleAccessToken || !gCustId) return null;
+      if (!gCustId) return null;
+      const accessToken = await getGoogleAccessToken();
+      if (!accessToken) return null;
+
       try {
-        // USING v19
         const baseUrl = `https://googleads.googleapis.com/v19/customers/${gCustId}/googleAds:search`;
-        const headers = { 'Authorization': `Bearer ${googleAccessToken}`, 'developer-token': gDevToken, 'Content-Type': 'application/json' };
+        const headers = { 'Authorization': `Bearer ${accessToken}`, 'developer-token': gDevToken, 'Content-Type': 'application/json' };
         if (gManagerId) headers['login-customer-id'] = gManagerId;
 
         const dateQuery = `segments.date BETWEEN '${startDate}' AND '${endDate}'`;
 
         const query = `SELECT segments.date, metrics.cost_micros, metrics.conversions_value, metrics.conversions FROM customer WHERE ${dateQuery} ORDER BY segments.date DESC`;
+        
         const res = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query }) });
         
+        // Check for HTML Error (404)
         const cType = res.headers.get("content-type");
         if(cType && cType.includes("html")) {
             debugLog.google.status = "HTML Error (Check v19 compatibility)";
