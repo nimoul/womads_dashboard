@@ -181,16 +181,31 @@ export async function GET(request) {
     (async () => {
       if (!klaviyoKey) return null;
       try {
-        // 1. Get Metric ID for "Placed Order"
-        const metricsRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Placed Order")', {
-           headers: { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json' }
-        });
-        const metricsJson = await metricsRes.json();
-        const placedOrderId = metricsJson.data?.[0]?.id;
+        const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json' };
+        
+        // 1. Attempt to find "Placed Order"
+        let metricsRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Placed Order")', { headers: kHeaders });
+        let metricsJson = await metricsRes.json();
+        let placedOrderId = metricsJson.data?.[0]?.id;
 
-        if (!placedOrderId) { debugLog.klaviyo.status = "Metric 'Placed Order' not found"; return null; }
+        // 2. Retry with "Ordered Product" if "Placed Order" not found
+        if (!placedOrderId) {
+             debugLog.klaviyo.logs.push("Retry: Looking for 'Ordered Product'");
+             metricsRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Ordered Product")', { headers: kHeaders });
+             metricsJson = await metricsRes.json();
+             placedOrderId = metricsJson.data?.[0]?.id;
+        }
 
-        // 2. Fetch Aggregates (Daily Trend)
+        // 3. Fail State: List available metrics so user can debug
+        if (!placedOrderId) { 
+            const allMetricsRes = await fetch('https://a.klaviyo.com/api/metrics/', { headers: kHeaders });
+            const allMetrics = await allMetricsRes.json();
+            const availableNames = allMetrics.data?.map(m => m.attributes.name).slice(0, 5).join(", ");
+            debugLog.klaviyo.status = `Metric not found. Found: ${availableNames}`; 
+            return null; 
+        }
+
+        // 4. Fetch Aggregates
         const aggBody = {
           "data": {
             "type": "metric-aggregate",
@@ -205,7 +220,7 @@ export async function GET(request) {
         };
         const aggRes = await fetch('https://a.klaviyo.com/api/metric-aggregates/', {
            method: 'POST',
-           headers: { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' },
+           headers: { ...kHeaders, 'content-type': 'application/json' },
            body: JSON.stringify(aggBody)
         });
         const aggJson = await aggRes.json();
@@ -229,7 +244,8 @@ export async function GET(request) {
   
   let source = (fbData || googleData || pinterestData || klaviyoData) ? 'real' : 'mock';
 
-  if (source === 'real') {
+  if (!fbData && !googleData && !pinterestData && !klaviyoData) source = 'error';
+  else {
     // Helper to initialize date entry
     const getOrInitDate = (dateStr) => {
         let entry = finalTrend.find(f => f.dateObj === dateStr);
@@ -241,14 +257,14 @@ export async function GET(request) {
                 facebook: { spend: 0, revenue: 0, conversions: 0 },
                 google: { spend: 0, revenue: 0, conversions: 0 },
                 pinterest: { spend: 0, revenue: 0, conversions: 0 },
-                klaviyo: { revenue: 0, conversions: 0 } // No spend for email usually
+                klaviyo: { revenue: 0, conversions: 0 }
             };
             finalTrend.push(entry);
         }
         return entry;
     };
 
-    // Facebook Processing
+    // Facebook
     if (fbData) {
         fbData.trend.forEach(d => {
             const entry = getOrInitDate(d.date_start);
@@ -267,7 +283,7 @@ export async function GET(request) {
         }));
     }
 
-    // Google Processing
+    // Google
     if (googleData) {
         googleData.trend.forEach(row => {
             const entry = getOrInitDate(row.segments.date);
@@ -285,7 +301,7 @@ export async function GET(request) {
         }));
     }
 
-    // Pinterest Processing
+    // Pinterest
     if (pinterestData) {
         pinterestData.trend.forEach(row => {
             const entry = getOrInitDate(row.DATE);
@@ -303,35 +319,27 @@ export async function GET(request) {
         }));
     }
 
-    // Klaviyo Processing
+    // Klaviyo
     if (klaviyoData && klaviyoData.data && klaviyoData.data.attributes) {
-        // Aggregate daily data
-        const dates = klaviyoData.data.attributes.dates; // Array of ISO dates
-        const results = klaviyoData.data.attributes.data; // Array of result objects
+        const dates = klaviyoData.data.attributes.dates;
+        const results = klaviyoData.data.attributes.data;
 
-        // Map daily totals
-        // Klaviyo structure: data[i].measurements.value = [revenue_day1, revenue_day2...]
-        // We need to sum up across all messages for each day
         if (results && results.length > 0) {
-             // Initialize campaign map
              const campaignMap = {};
-
              results.forEach(res => {
-                 const messageId = res.dimensions?.[0]; // Campaign/Flow Message ID
+                 const messageId = res.dimensions?.[0];
                  const totalRev = res.measurements.value.reduce((a, b) => a + b, 0);
                  const totalCount = res.measurements.count.reduce((a, b) => a + b, 0);
                  
-                 // Add to Campaign List
                  if(totalRev > 0) {
                      campaignMap[messageId] = {
-                         id: messageId, name: messageId, // Klaviyo aggregates return ID, names require extra fetch. Using ID for now.
+                         id: messageId, name: messageId,
                          amountSpent: 0, ctr: 0,
                          purchases: totalCount, purchaseConversionValue: totalRev,
-                         purchaseRoas: '∞' // Email ROI is infinite in this context
+                         purchaseRoas: '∞'
                      };
                  }
 
-                 // Add to Daily Trend
                  res.measurements.value.forEach((val, idx) => {
                      const dateStr = dates[idx].split('T')[0];
                      const entry = getOrInitDate(dateStr);
