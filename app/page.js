@@ -5,7 +5,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -148,10 +148,11 @@ const DebugPanel = ({ debug }) => {
       </button>
       {isOpen && (
         <div className="p-6 border-t border-gray-800 break-all whitespace-pre-wrap">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-10 text-gray-400">
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-10 text-gray-400">
             <div><h4 className="text-blue-400 font-bold mb-3 uppercase text-xs">Facebook</h4><p>Status: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></p></div>
             <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
             <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
+            <div><h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4><p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p></div>
           </div>
         </div>
       )}
@@ -190,7 +191,7 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
   </div>
 );
 
-const CampaignTable = ({ data, theme }) => {
+const CampaignTable = ({ data, theme, isKlaviyo }) => {
   if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active campaigns found.</div>;
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
 
@@ -201,15 +202,12 @@ const CampaignTable = ({ data, theme }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            {/* WIDENED COLUMN for Campaign Name */}
             <th className="py-3 pl-4 font-bold w-[40%]">Campaign</th>
-            <th className="py-3 text-right font-bold">Spend</th>
-            <th className="py-3 text-right font-bold">CTR</th>
-            <th className="py-3 text-right font-bold">ATC</th>
-            <th className="py-3 text-right font-bold">Cost/ATC</th>
-            <th className="py-3 text-right font-bold">Pur</th>
-            <th className="py-3 text-right font-bold">Cost/Res</th>
-            <th className="py-3 text-right font-bold">ROAS</th>
+            {!isKlaviyo && <th className="py-3 text-right font-bold">Spend</th>}
+            {!isKlaviyo && <th className="py-3 text-right font-bold">CTR</th>}
+            {!isKlaviyo && <th className="py-3 text-right font-bold">ATC</th>}
+            <th className="py-3 text-right font-bold">Purchases</th>
+            {!isKlaviyo && <th className="py-3 text-right font-bold">ROAS</th>}
             <th className="py-3 text-right pr-4 font-bold">Value</th>
           </tr>
         </thead>
@@ -219,13 +217,11 @@ const CampaignTable = ({ data, theme }) => {
                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
             `}>
               <td className="py-4 pl-4 font-medium break-words">{row.name}</td>
-              <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
-              <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
-              <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>
-              <td className="py-4 text-right tabular-nums">{fmt(row.costPerAddToCart)}</td>
+              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>}
+              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{row.ctr}%</td>}
+              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>}
               <td className="py-4 text-right tabular-nums">{row.purchases}</td>
-              <td className="py-4 text-right tabular-nums">{fmt(row.costPerResult)}</td>
-              <td className={`py-4 text-right tabular-nums font-bold ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{row.purchaseRoas}x</td>
+              {!isKlaviyo && <td className={`py-4 text-right tabular-nums font-bold ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{row.purchaseRoas}x</td>}
               <td className="py-4 text-right pr-4 tabular-nums">{fmt(row.purchaseConversionValue)}</td>
             </tr>
           ))}
@@ -260,16 +256,15 @@ export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
   
-  // DEFAULTS SET HERE
-  const [theme, setTheme] = useState('cute'); // Default to Cute
+  const [theme, setTheme] = useState('cute');
   const [timeRange, setTimeRange] = useState('7D');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  const [platformFilter, setPlatformFilter] = useState('Facebook'); // Default to Facebook
+  const [platformFilter, setPlatformFilter] = useState('Facebook');
   const [chartType, setChartType] = useState('bar'); 
-  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [] }, debug: null, dateRange: {} });
+  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [], klaviyo: [] }, debug: null, dateRange: {} });
   const [loading, setLoading] = useState(false);
   
   const [showRevenue, setShowRevenue] = useState(true);
@@ -326,6 +321,7 @@ export default function Home() {
       if (platformFilter === 'Facebook') { s=day.facebook.spend; r=day.facebook.revenue; c=day.facebook.conversions; roas=day.facebook.roas; }
       else if (platformFilter === 'Google') { s=day.google.spend; r=day.google.revenue; c=day.google.conversions; roas=day.google.roas; }
       else if (platformFilter === 'Pinterest') { s=day.pinterest.spend; r=day.pinterest.revenue; c=day.pinterest.conversions; roas=day.pinterest.roas; }
+      else if (platformFilter === 'Klaviyo') { s=0; r=day.klaviyo.revenue; c=day.klaviyo.conversions; roas=0; }
       else { s=day.spend; r=day.revenue; c=day.conversions; roas=day.roas; }
       return { name: day.name, spend: s, revenue: r, conversions: c, roas };
     });
@@ -395,7 +391,7 @@ export default function Home() {
                 <div className={`p-1 rounded-lg border shadow-sm flex
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
-                   {['All', 'Facebook', 'Google', 'Pinterest'].map(p => (
+                   {['All', 'Facebook', 'Google', 'Pinterest', 'Klaviyo'].map(p => (
                      <button key={p} onClick={() => setPlatformFilter(p)} className={`px-4 py-1.5 text-sm font-medium rounded-md 
                         ${platformFilter === p 
                            ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-gray-900 text-white') 
@@ -489,6 +485,10 @@ export default function Home() {
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Pin className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-red-600'}`} /><h3 className="font-bold">Pinterest Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.pinterest} theme={theme} />
+                 </div>
+                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                    <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Email</h3></div>
+                    <CampaignTable data={apiData.campaigns.klaviyo} theme={theme} isKlaviyo={true} />
                  </div>
               </div>
 
