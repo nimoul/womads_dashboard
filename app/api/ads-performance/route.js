@@ -199,7 +199,7 @@ export async function GET(request) {
              }
         }
 
-        // 2. Strict Fuzzy Search (Excluding "Update", "Shipment", etc.)
+        // 2. Strict Fuzzy Search (Improved Exclusion List)
         if (!placedOrderId) {
             debugLog.klaviyo.logs.push("Retry: Deep Scan for Order Metric");
             const allMetricsRes = await fetch('https://a.klaviyo.com/api/metrics/', { headers: kHeaders });
@@ -209,7 +209,7 @@ export async function GET(request) {
                 const n = m.attributes.name.toLowerCase();
                 const isSales = (n.includes('order') || n.includes('purchase'));
                 // BLOCK LIST: prevent shipping updates, refunds, etc.
-                const isBad = n.includes('shipment') || n.includes('update') || n.includes('refund') || n.includes('return') || n.includes('cancel') || n.includes('fail');
+                const isBad = n.includes('shipment') || n.includes('update') || n.includes('refund') || n.includes('return') || n.includes('cancel') || n.includes('fail') || n.includes('fulfillment') || n.includes('fulfilled') || n.includes('partial') || n.includes('status');
                 return isSales && !isBad;
             });
 
@@ -219,7 +219,7 @@ export async function GET(request) {
                 debugLog.klaviyo.logs.push(`Fuzzy match: ${metricName}`);
             } else {
                 const names = allMetrics.data?.map(m => m.attributes.name).slice(0, 15).join(", ");
-                debugLog.klaviyo.status = `No valid Order metric. Scanned: ${names}`; 
+                debugLog.klaviyo.status = `Metric not found. Scanned: ${names}`; 
                 return null;
             }
         }
