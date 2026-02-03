@@ -23,7 +23,7 @@ const isAuthenticated = (request) => {
     return authHeader === expectedToken;
 };
 
-// --- DATE CALCULATOR ---
+// --- DATE CALCULATOR (PACIFIC TIME) ---
 const getDateRange = (range, customStart, customEnd) => {
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
@@ -183,42 +183,48 @@ export async function GET(request) {
       try {
         const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json' };
         
-        // 1. Attempt to find "Placed Order" (Exact match)
-        let metricsRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Placed Order")', { headers: kHeaders });
-        let metricsJson = await metricsRes.json();
-        let placedOrderId = metricsJson.data?.[0]?.id;
+        let placedOrderId = null;
+        let metricName = "";
 
-        // 2. Retry with "Ordered Product"
-        if (!placedOrderId) {
-             debugLog.klaviyo.logs.push("Retry: Looking for 'Ordered Product'");
-             metricsRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Ordered Product")', { headers: kHeaders });
-             metricsJson = await metricsRes.json();
-             placedOrderId = metricsJson.data?.[0]?.id;
+        // 1. Try Strict Matches First
+        const candidates = ["Placed Order", "Ordered Product", "Complete Purchase"];
+        for (const name of candidates) {
+             const res = await fetch(`https://a.klaviyo.com/api/metrics/?filter=equals(name,"${name}")`, { headers: kHeaders });
+             const json = await res.json();
+             if (json.data?.[0]?.id) {
+                 placedOrderId = json.data[0].id;
+                 metricName = name;
+                 debugLog.klaviyo.logs.push(`Found exact: ${name}`);
+                 break;
+             }
         }
 
-        // 3. Fallback: Search manually in the first page of metrics for *any* order metric
+        // 2. Strict Fuzzy Search (Excluding "Update", "Shipment", etc.)
         if (!placedOrderId) {
-            debugLog.klaviyo.logs.push("Retry: Fuzzy search for 'Order'");
+            debugLog.klaviyo.logs.push("Retry: Deep Scan for Order Metric");
             const allMetricsRes = await fetch('https://a.klaviyo.com/api/metrics/', { headers: kHeaders });
             const allMetrics = await allMetricsRes.json();
             
-            // Find a metric that contains "Order" but isn't negative (refund/cancel)
             const candidate = allMetrics.data?.find(m => {
-                const name = m.attributes.name.toLowerCase();
-                return name.includes('order') && !name.includes('refund') && !name.includes('return') && !name.includes('cancel');
+                const n = m.attributes.name.toLowerCase();
+                const isSales = (n.includes('order') || n.includes('purchase'));
+                // BLOCK LIST: prevent shipping updates, refunds, etc.
+                const isBad = n.includes('shipment') || n.includes('update') || n.includes('refund') || n.includes('return') || n.includes('cancel') || n.includes('fail');
+                return isSales && !isBad;
             });
 
             if (candidate) {
                 placedOrderId = candidate.id;
-                debugLog.klaviyo.logs.push(`Found metric: ${candidate.attributes.name}`);
+                metricName = candidate.attributes.name;
+                debugLog.klaviyo.logs.push(`Fuzzy match: ${metricName}`);
             } else {
-                const availableNames = allMetrics.data?.map(m => m.attributes.name).slice(0, 15).join(", ");
-                debugLog.klaviyo.status = `Metric not found. Scanned: ${availableNames}`; 
+                const names = allMetrics.data?.map(m => m.attributes.name).slice(0, 15).join(", ");
+                debugLog.klaviyo.status = `No valid Order metric. Scanned: ${names}`; 
                 return null;
             }
         }
 
-        // 4. Fetch Aggregates
+        // 4. Fetch Data
         const aggBody = {
           "data": {
             "type": "metric-aggregate",
@@ -259,7 +265,6 @@ export async function GET(request) {
 
   if (!fbData && !googleData && !pinterestData && !klaviyoData) source = 'error';
   else {
-    // Helper to initialize date entry
     const getOrInitDate = (dateStr) => {
         let entry = finalTrend.find(f => f.dateObj === dateStr);
         if (!entry) {
@@ -277,7 +282,6 @@ export async function GET(request) {
         return entry;
     };
 
-    // Facebook
     if (fbData) {
         fbData.trend.forEach(d => {
             const entry = getOrInitDate(d.date_start);
@@ -296,7 +300,6 @@ export async function GET(request) {
         }));
     }
 
-    // Google
     if (googleData) {
         googleData.trend.forEach(row => {
             const entry = getOrInitDate(row.segments.date);
@@ -314,7 +317,6 @@ export async function GET(request) {
         }));
     }
 
-    // Pinterest
     if (pinterestData) {
         pinterestData.trend.forEach(row => {
             const entry = getOrInitDate(row.DATE);
@@ -332,18 +334,15 @@ export async function GET(request) {
         }));
     }
 
-    // Klaviyo
     if (klaviyoData && klaviyoData.data && klaviyoData.data.attributes) {
         const dates = klaviyoData.data.attributes.dates;
         const results = klaviyoData.data.attributes.data;
-
         if (results && results.length > 0) {
              const campaignMap = {};
              results.forEach(res => {
                  const messageId = res.dimensions?.[0];
                  const totalRev = res.measurements.value.reduce((a, b) => a + b, 0);
                  const totalCount = res.measurements.count.reduce((a, b) => a + b, 0);
-                 
                  if(totalRev > 0) {
                      campaignMap[messageId] = {
                          id: messageId, name: messageId,
@@ -352,7 +351,6 @@ export async function GET(request) {
                          purchaseRoas: '∞'
                      };
                  }
-
                  res.measurements.value.forEach((val, idx) => {
                      const dateStr = dates[idx].split('T')[0];
                      const entry = getOrInitDate(dateStr);
