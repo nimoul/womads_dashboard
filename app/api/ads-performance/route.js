@@ -10,90 +10,82 @@ const getActionValue = (actions, actionType) => {
   return action ? Number(action.value) : 0;
 };
 
-export async function GET(request) {
-  // INITIALIZE DEBUG LOG
-  const debugLog = {
-    timestamp: new Date().toISOString(),
-    facebook: { status: 'Not Attempted', logs: [] },
-    google: { status: 'Not Attempted', logs: [], url: '' },
-    env: {}
-  };
+// --- AUTH MIDDLEWARE ---
+const isAuthenticated = (request) => {
+    const authHeader = request.headers.get('authorization');
+    const validUser = process.env.DASHBOARD_USER;
+    const validPass = process.env.DASHBOARD_PASSWORD;
+    
+    // If no env vars set, allow access (Testing mode)
+    if (!validUser || !validPass) return true;
 
+    if (!authHeader) return false;
+    
+    // Verify Token
+    const expectedToken = `Bearer ${Buffer.from(`${validUser}:${validPass}`).toString('base64')}`;
+    return authHeader === expectedToken;
+};
+
+// --- GOOGLE TOKEN ---
+async function getGoogleAccessToken() {
+  const refresh_token = process.env.GOOGLE_ADS_REFRESH_TOKEN?.trim();
+  const client_id = process.env.GOOGLE_ADS_CLIENT_ID?.trim();
+  const client_secret = process.env.GOOGLE_ADS_CLIENT_SECRET?.trim();
+
+  if (!refresh_token || !client_id || !client_secret) return null;
+
+  try {
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id, client_secret, refresh_token, grant_type: 'refresh_token' }),
+    });
+    const data = await res.json();
+    return data.access_token;
+  } catch (e) { return null; }
+}
+
+// --- MAIN HANDLER ---
+export async function GET(request) {
+  // 1. SECURITY CHECK
+  if (!isAuthenticated(request)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  // DEBUG LOG
+  const debugLog = { facebook: { status: 'Not Attempted' }, google: { status: 'Not Attempted' }, env: {} };
   const { searchParams } = new URL(request.url);
   const range = searchParams.get('range') || '7D';
 
-  // 1. READ ENV VARS
+  // ENV VARS
   const fbToken = process.env.FACEBOOK_ACCESS_TOKEN?.trim();
   const fbId = process.env.FACEBOOK_AD_ACCOUNT_ID?.trim();
-  
-  const gRefresh = process.env.GOOGLE_ADS_REFRESH_TOKEN?.trim();
-  const gClientId = process.env.GOOGLE_ADS_CLIENT_ID?.trim();
-  const gSecret = process.env.GOOGLE_ADS_CLIENT_SECRET?.trim();
+  const gCustId = process.env.GOOGLE_ADS_CUSTOMER_ID?.toString().replace(/\D/g, ''); 
   const gDevToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-  let gCustId = process.env.GOOGLE_ADS_CUSTOMER_ID?.toString().replace(/\D/g, ''); 
-  let gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, ''); 
+  const gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, '');
 
-  debugLog.env = {
-    hasFbToken: !!fbToken,
-    hasFbId: !!fbId,
-    hasGRefresh: !!gRefresh,
-    hasGClientId: !!gClientId,
-    hasGSecret: !!gSecret,
-    hasGDevToken: !!gDevToken,
-    googleCustId: gCustId || 'MISSING',
-    googleManagerId: gManagerId || 'NONE'
-  };
-
-  // --- GOOGLE TOKEN SWAP ---
-  let googleAccessToken = null;
-  if (gRefresh && gClientId && gSecret) {
-    try {
-      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          client_id: gClientId,
-          client_secret: gSecret,
-          refresh_token: gRefresh,
-          grant_type: 'refresh_token',
-        }),
-      });
-      const tokenData = await tokenRes.json();
-      if (tokenData.access_token) {
-        googleAccessToken = tokenData.access_token;
-        debugLog.google.logs.push("OAuth Success");
-      } else {
-        debugLog.google.logs.push(`OAuth Fail: ${JSON.stringify(tokenData)}`);
-      }
-    } catch (e) {
-      debugLog.google.logs.push(`OAuth Net Error: ${e.message}`);
-    }
-  }
+  debugLog.env = { fb: !!fbToken, google: !!gDevToken };
 
   // --- PARALLEL FETCH ---
   const [fbData, googleData] = await Promise.all([
     
-    // 1. FACEBOOK FETCH
+    // 1. FACEBOOK
     (async () => {
       if (!fbToken || !fbId) return null;
       try {
         let datePreset = 'last_7d';
         if (range === 'Today') datePreset = 'today';
+        if (range === 'Yesterday') datePreset = 'yesterday'; // NEW
         if (range === '14D') datePreset = 'last_14d';
         if (range === '30D' || range === 'MTD') datePreset = 'last_30d';
         if (range === '90D') datePreset = 'last_90d';
         if (range === 'Lifetime') datePreset = 'maximum';
 
-        // Using v19.0
         const url = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=account&time_increment=1&date_preset=${datePreset}&fields=spend,action_values,actions&access_token=${fbToken}`;
         const res = await fetch(url);
         const json = await res.json();
         
-        if (json.error) {
-          debugLog.facebook.status = 'Error';
-          debugLog.facebook.logs.push(json.error.message);
-          return null;
-        }
+        if (json.error) { debugLog.facebook.status = json.error.message; return null; }
         
         const campUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&date_preset=${datePreset}&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
         const campRes = await fetch(campUrl);
@@ -101,37 +93,22 @@ export async function GET(request) {
 
         debugLog.facebook.status = 'Success';
         return { trend: json.data || [], campaigns: campJson.data || [] };
-      } catch (e) {
-        debugLog.facebook.status = 'Net Error';
-        debugLog.facebook.logs.push(e.message);
-        return null;
-      }
+      } catch (e) { return null; }
     })(),
 
-    // 2. GOOGLE FETCH
+    // 2. GOOGLE
     (async () => {
-      if (!googleAccessToken || !gCustId || !gDevToken) {
-        debugLog.google.logs.push("Skipping: Missing Auth Data");
-        return null;
-      }
+      const accessToken = await getGoogleAccessToken();
+      if (!accessToken || !gCustId) return null;
 
       try {
-        // UPDATE: Using v19 to fix the 404 error
         const baseUrl = `https://googleads.googleapis.com/v19/customers/${gCustId}/googleAds:search`;
-        debugLog.google.url = baseUrl;
-
-        const headers = {
-          'Authorization': `Bearer ${googleAccessToken}`,
-          'developer-token': gDevToken,
-          'Content-Type': 'application/json'
-        };
-        
-        if (gManagerId) {
-          headers['login-customer-id'] = gManagerId;
-        }
+        const headers = { 'Authorization': `Bearer ${accessToken}`, 'developer-token': gDevToken, 'Content-Type': 'application/json' };
+        if (gManagerId) headers['login-customer-id'] = gManagerId;
 
         let dateQuery = "segments.date DURING LAST_7_DAYS";
         if (range === 'Today') dateQuery = "segments.date DURING TODAY";
+        if (range === 'Yesterday') dateQuery = "segments.date DURING YESTERDAY"; // NEW
         if (range === '14D') dateQuery = "segments.date DURING LAST_14_DAYS";
         if (range === '30D' || range === 'MTD') dateQuery = "segments.date DURING LAST_30_DAYS";
         if (range === '90D') dateQuery = "segments.date DURING LAST_90_DAYS";
@@ -139,28 +116,10 @@ export async function GET(request) {
 
         const query = `SELECT segments.date, metrics.cost_micros, metrics.conversions_value, metrics.conversions FROM customer WHERE ${dateQuery} ORDER BY segments.date DESC`;
         
-        const res = await fetch(baseUrl, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ query })
-        });
-
-        // HTML/404 Check
-        const contentType = res.headers.get("content-type");
-        if (contentType && contentType.includes("html")) {
-           const text = await res.text();
-           debugLog.google.status = `HTML Error (${res.status})`;
-           debugLog.google.logs.push(`API v19 endpoint returned HTML. Response: ${text.substring(0, 150)}`);
-           return null;
-        }
-
+        const res = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query }) });
         const json = await res.json();
         
-        if (json.error) {
-          debugLog.google.status = 'API Error';
-          debugLog.google.logs.push(JSON.stringify(json.error));
-          return null;
-        }
+        if (json.error) { debugLog.google.status = JSON.stringify(json.error); return null; }
 
         const campQuery = `SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions, metrics.conversions_value FROM campaign WHERE ${dateQuery} AND campaign.status = 'ENABLED'`;
         const campRes = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query: campQuery }) });
@@ -168,40 +127,31 @@ export async function GET(request) {
 
         debugLog.google.status = 'Success';
         return { trend: json.results || [], campaigns: campJson.results || [] };
-
-      } catch (e) {
-        debugLog.google.status = 'Crash';
-        debugLog.google.logs.push(e.message);
-        return null;
-      }
+      } catch (e) { return null; }
     })()
   ]);
 
-  // --- MERGE LOGIC ---
+  // --- MERGE ---
   let finalTrend = [];
   let fbCampaigns = [];
   let googleCampaigns = [];
   let source = (fbData || googleData) ? 'real' : 'mock';
 
   if (!fbData && !googleData) {
-     source = 'error';
+     source = 'error'; 
   } else {
-     // Process Facebook
      if (fbData) {
         fbData.trend.forEach(d => {
-            const s = Number(d.spend);
-            const r = getActionValue(d.action_values, 'offsite_conversion.fb_pixel_purchase');
-            const c = getActionValue(d.actions, 'offsite_conversion.fb_pixel_purchase');
-            
             finalTrend.push({
                 dateObj: d.date_start,
                 name: new Date(d.date_start).toLocaleDateString('en-US', {month:'short', day:'numeric'}),
-                spend: s, revenue: r, conversions: c, roas: s ? (r/s).toFixed(2) : 0,
-                facebook: { spend: s, revenue: r, conversions: c, roas: s ? (r/s).toFixed(2) : 0 },
-                google: { spend: 0, revenue: 0, conversions: 0, roas: 0 }
+                spend: Number(d.spend), 
+                revenue: getActionValue(d.action_values, 'offsite_conversion.fb_pixel_purchase'),
+                conversions: getActionValue(d.actions, 'offsite_conversion.fb_pixel_purchase'),
+                facebook: { spend: Number(d.spend), revenue: getActionValue(d.action_values, 'offsite_conversion.fb_pixel_purchase'), conversions: getActionValue(d.actions, 'offsite_conversion.fb_pixel_purchase') },
+                google: { spend: 0, revenue: 0, conversions: 0 }
             });
         });
-        
         fbCampaigns = fbData.campaigns.map(c => ({
             id: c.id, name: c.campaign_name, status: 'Active',
             amountSpent: Number(c.spend),
@@ -215,7 +165,6 @@ export async function GET(request) {
         }));
      }
 
-     // Process Google
      if (googleData) {
         googleData.trend.forEach(row => {
             const dateKey = row.segments.date;
@@ -225,41 +174,41 @@ export async function GET(request) {
             
             const existing = finalTrend.find(f => f.dateObj === dateKey);
             if (existing) {
-                existing.google = { spend: s, revenue: r, conversions: c, roas: s ? (r/s).toFixed(2) : 0 };
-                existing.spend += s;
-                existing.revenue += r;
-                existing.conversions += c;
+                existing.google = { spend: s, revenue: r, conversions: c };
+                existing.spend += s; existing.revenue += r; existing.conversions += c;
             } else {
                 finalTrend.push({
                     dateObj: dateKey,
                     name: new Date(dateKey).toLocaleDateString('en-US', {month:'short', day:'numeric'}),
-                    spend: s, revenue: r, conversions: c, roas: s ? (r/s).toFixed(2) : 0,
-                    facebook: { spend: 0, revenue: 0, conversions: 0, roas: 0 },
-                    google: { spend: s, revenue: r, conversions: c, roas: s ? (r/s).toFixed(2) : 0 }
+                    spend: s, revenue: r, conversions: c,
+                    facebook: { spend: 0, revenue: 0, conversions: 0 },
+                    google: { spend: s, revenue: r, conversions: c }
                 });
             }
         });
-
         googleCampaigns = googleData.campaigns.map(row => ({
             id: row.campaign.id, name: row.campaign.name, status: row.campaign.status,
             amountSpent: Number(row.metrics.costMicros)/1000000,
             ctr: row.metrics.impressions ? ((row.metrics.clicks/row.metrics.impressions)*100).toFixed(2) : 0,
-            addToCarts: 0,
-            costPerAddToCart: 0,
+            addToCarts: 0, costPerAddToCart: 0,
             purchases: Number(row.metrics.conversions),
             purchaseRoas: Number(row.metrics.costMicros) ? (Number(row.metrics.conversionsValue)/(Number(row.metrics.costMicros)/1000000)).toFixed(2) : 0,
-            costPerResult: 0,
-            purchaseConversionValue: Number(row.metrics.conversionsValue)
+            costPerResult: 0, purchaseConversionValue: Number(row.metrics.conversionsValue)
         }));
      }
      
      finalTrend.sort((a,b) => new Date(a.dateObj) - new Date(b.dateObj));
+     
+     // Calculate ROAS per item
+     finalTrend = finalTrend.map(item => ({
+         ...item,
+         roas: item.spend ? (item.revenue/item.spend).toFixed(2) : 0,
+         facebook: { ...item.facebook, roas: item.facebook.spend ? (item.facebook.revenue/item.facebook.spend).toFixed(2) : 0 },
+         google: { ...item.google, roas: item.google.spend ? (item.google.revenue/item.google.spend).toFixed(2) : 0 }
+     }));
   }
 
   return NextResponse.json({
-    source,
-    debug: debugLog,
-    trend: finalTrend,
-    campaigns: { facebook: fbCampaigns, google: googleCampaigns }
+    source, debug: debugLog, trend: finalTrend, campaigns: { facebook: fbCampaigns, google: googleCampaigns }
   });
 }
