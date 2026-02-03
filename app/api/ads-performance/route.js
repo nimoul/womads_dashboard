@@ -1,4 +1,4 @@
-// 1. FORCE DYNAMIC
+// 1. FORCE DYNAMIC - MANDATORY FOR VERCEL
 export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
@@ -10,12 +10,11 @@ const getActionValue = (actions, actionType) => {
   return action ? Number(action.value) : 0;
 };
 
-// --- DATE CALCULATOR (Fixed for Timezone/Offsets) ---
+// --- DATE CALCULATOR (Matches Facebook Logic) ---
 const getDateRange = (range, customStart, customEnd) => {
   const today = new Date();
   const formatDate = (date) => date.toISOString().split('T')[0];
   
-  // Create distinct date objects to avoid mutation reference errors
   let start = new Date(today);
   let end = new Date(today);
 
@@ -23,19 +22,18 @@ const getDateRange = (range, customStart, customEnd) => {
     return { start: customStart, end: customEnd };
   }
 
-  // FIX: Shift standard ranges back by 1 day to match "Completed Days"
-  // If today is Feb 3, "Last 7 Days" should be Jan 27 - Feb 2 (Facebook Standard)
-  
+  // LOGIC: Facebook "Last 7 Days" excludes today.
+  // Example: If Today is Feb 3, 7D = Jan 27 to Feb 2.
   switch (range) {
     case 'Today':
-      // Keep as today
+      // Keep start/end as Today
       break;
     case 'Yesterday':
       start.setDate(today.getDate() - 1);
       end.setDate(today.getDate() - 1);
       break;
     case '7D':
-      end.setDate(today.getDate() - 1); // End yesterday
+      end.setDate(today.getDate() - 1); // End Yesterday
       start.setDate(today.getDate() - 7); // Start 7 days ago
       break;
     case '14D':
@@ -52,8 +50,7 @@ const getDateRange = (range, customStart, customEnd) => {
       break;
     case 'MTD':
       start = new Date(today.getFullYear(), today.getMonth(), 1);
-      // End is today for MTD usually, or yesterday if you want strictly completed
-      // Keeping end as Today for MTD to see live progress
+      // End is Today for MTD (Current Month)
       break;
     case 'YTD':
       start = new Date(today.getFullYear(), 0, 1);
@@ -61,7 +58,8 @@ const getDateRange = (range, customStart, customEnd) => {
     case 'Lifetime':
       start = new Date('2020-01-01');
       break;
-    default: // Default to 7D behavior
+    default: 
+      // Default 7D
       end.setDate(today.getDate() - 1);
       start.setDate(today.getDate() - 7);
   }
