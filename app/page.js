@@ -49,7 +49,8 @@ const getCompareLabel = (range) => {
 // --- COMPONENTS ---
 const DateRangeChip = ({ start, end, theme }) => {
   if (!start || !end) return null;
-  const f = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  // Use UTC to format based on the string provided by backend to ensure we display exactly what they sent
+  const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return (
     <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
        ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}
@@ -88,6 +89,7 @@ const LoginScreen = ({ onLogin }) => {
     e.preventDefault();
     setLoading(true);
     setError('');
+    
     try {
       const res = await fetch('/api/login', {
         method: 'POST',
@@ -95,6 +97,7 @@ const LoginScreen = ({ onLogin }) => {
         body: JSON.stringify({ username, password })
       });
       const data = await res.json();
+      
       if (data.success) {
         onLogin(data.token);
       } else {
@@ -160,7 +163,10 @@ const DebugPanel = ({ debug }) => {
 
 const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, timeLabel, compareLabel, theme }) => (
   <div className={`p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border
-    ${theme === 'cute' ? 'bg-white border-pink-100 shadow-pink-100/50' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
+    ${theme === 'cute' 
+      ? 'bg-white border-pink-100 shadow-pink-100/50' 
+      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
+    }
   `}>
     <div className="flex justify-between items-start mb-2">
       <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100'}`}>
@@ -179,7 +185,9 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
          </div>
       </div>
       <h3 className={`text-2xl font-bold my-1 ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{value}</h3>
-      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{compareLabel}</p>
+      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>
+        {compareLabel}
+      </p>
     </div>
   </div>
 );
@@ -187,11 +195,15 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
 const CampaignTable = ({ data, theme }) => {
   if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active campaigns found.</div>;
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left border-collapse min-w-[1000px]">
         <thead>
-          <tr className={`border-b text-xs uppercase tracking-wide ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}`}>
+          <tr className={`border-b text-xs uppercase tracking-wide
+            ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
+          `}>
+            {/* WIDENED COLUMN for Campaign Name */}
             <th className="py-3 pl-4 font-bold w-[40%]">Campaign</th>
             <th className="py-3 text-right font-bold">Spend</th>
             <th className="py-3 text-right font-bold">CTR</th>
@@ -205,7 +217,9 @@ const CampaignTable = ({ data, theme }) => {
         </thead>
         <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
           {data.map((row) => (
-            <tr key={row.id} className={`border-b transition-colors ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}>
+            <tr key={row.id} className={`border-b transition-colors
+               ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
+            `}>
               <td className="py-4 pl-4 font-medium break-words">{row.name}</td>
               <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
               <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
@@ -223,7 +237,6 @@ const CampaignTable = ({ data, theme }) => {
   );
 };
 
-// --- SAFE TOOLTIP COMPONENT (Defined Outside) ---
 const CustomChartTooltip = ({ active, payload, label, theme }) => {
   if (!active || !payload) return null;
   const formatNumber = (val) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val);
@@ -267,34 +280,25 @@ export default function Home() {
   const [showPurchases, setShowPurchases] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
 
-  // 1. Mount & Recover
   useEffect(() => {
     setMounted(true);
     const storedToken = localStorage.getItem('dashboard_token');
     const storedLoginTime = localStorage.getItem('dashboard_login_time');
-    
     if (storedToken && storedLoginTime) {
       const now = Date.now();
       const loginTime = parseInt(storedLoginTime, 10);
-      if (now - loginTime < 24 * 60 * 60 * 1000) {
-        setAuthToken(storedToken);
-        setIsAuthenticated(true);
-      } else {
-        localStorage.removeItem('dashboard_token');
-        localStorage.removeItem('dashboard_login_time');
-      }
+      if (now - loginTime < 24 * 60 * 60 * 1000) { setAuthToken(storedToken); setIsAuthenticated(true); } 
+      else { localStorage.removeItem('dashboard_token'); localStorage.removeItem('dashboard_login_time'); }
     }
     const storedTheme = localStorage.getItem('dashboard_theme');
     if (storedTheme) setTheme(storedTheme);
   }, []);
 
-  // Clock
   useEffect(() => {
-    const t = () => setCurrentTime(new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }));
+    const t = () => setCurrentTime(new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }));
     t(); const i = setInterval(t, 60000); return () => clearInterval(i);
   }, []);
 
-  // API Call
   useEffect(() => {
     if (!isAuthenticated) return;
     const fetchData = async () => {
@@ -312,23 +316,9 @@ export default function Home() {
     fetchData();
   }, [timeRange, isAuthenticated, authToken, customStart, customEnd]);
 
-  const handleLoginSuccess = (token) => {
-    setAuthToken(token);
-    setIsAuthenticated(true);
-    localStorage.setItem('dashboard_token', token);
-    localStorage.setItem('dashboard_login_time', Date.now().toString());
-  };
-
-  const handleLogout = () => {
-    setIsAuthenticated(false);
-    setAuthToken('');
-    localStorage.removeItem('dashboard_token');
-    localStorage.removeItem('dashboard_login_time');
-  };
-
-  const handleTimeRangeClick = (range) => {
-    if (range === 'Custom') { setShowDatePicker(true); } else { setTimeRange(range); setCustomStart(''); setCustomEnd(''); }
-  };
+  const handleLoginSuccess = (token) => { setAuthToken(token); setIsAuthenticated(true); localStorage.setItem('dashboard_token', token); localStorage.setItem('dashboard_login_time', Date.now().toString()); };
+  const handleLogout = () => { setIsAuthenticated(false); setAuthToken(''); localStorage.removeItem('dashboard_token'); localStorage.removeItem('dashboard_login_time'); };
+  const handleTimeRangeClick = (range) => { if (range === 'Custom') { setShowDatePicker(true); } else { setTimeRange(range); setCustomStart(''); setCustomEnd(''); } };
   const handleCustomDateApply = (start, end) => { setCustomStart(start); setCustomEnd(end); setTimeRange('Custom'); setShowDatePicker(false); };
   
   const processedData = useMemo(() => {
@@ -351,14 +341,8 @@ export default function Home() {
   }, [processedData]);
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
-  
-  const getThemeColors = () => {
-    if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
-    if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
-    return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' };
-  };
+  const getThemeColors = () => { if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' }; if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' }; return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' }; };
   const themeColors = getThemeColors();
-  
   const handleDownloadDebug = () => { if (!apiData.debug) return; const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'womads-debug-log.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a); };
 
   if (!mounted) return null;
@@ -382,7 +366,7 @@ export default function Home() {
                <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
                <div className={`hidden lg:flex items-center px-4 py-1.5 rounded-full border
                   ${theme === 'cute' ? 'bg-white border-pink-100 text-pink-400' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}
-               `}><span className="text-xs font-bold mr-2">EST</span><span className="text-sm font-mono">{currentTime}</span></div>
+               `}><span className="text-xs font-bold mr-2">PT</span><span className="text-sm font-mono">{currentTime}</span></div>
                <button onClick={toggleTheme} className={`p-2 rounded-full border shadow-sm 
                   ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400 hover:text-pink-600' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700'}
                `}>
