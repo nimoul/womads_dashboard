@@ -23,7 +23,7 @@ const isAuthenticated = (request) => {
     return authHeader === expectedToken;
 };
 
-// --- DATE CALCULATOR ---
+// --- DATE CALCULATOR (PACIFIC TIME) ---
 const getDateRange = (range, customStart, customEnd) => {
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
@@ -177,7 +177,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // KLAVIYO (SMART RETRY + FALLBACK)
+    // KLAVIYO (UPDATED WITH sum_value)
     (async () => {
       if (!klaviyoKey) return null;
       try {
@@ -200,7 +200,7 @@ export async function GET(request) {
              }
         }
 
-        // 2. Pagination Scan
+        // 2. Pagination Scan (Up to 20 pages)
         if (!placedOrderId) {
             debugLog.klaviyo.logs.push("Starting Deep Scan (20 Pages)");
             let nextLink = `https://a.klaviyo.com/api/metrics/`;
@@ -233,20 +233,19 @@ export async function GET(request) {
             return null; 
         }
 
-        // 3. Helper to Fetch Aggregates (With Retry Logic)
-        const fetchAggregates = async (withBreakdown) => {
+        // 3. Helper to Fetch Aggregates (FIXED: measurements)
+        const fetchAggregates = async (measurements, withBreakdown) => {
             const body = {
               "data": {
                 "type": "metric-aggregate",
                 "attributes": {
                   "metric_id": placedOrderId,
                   "interval": "day",
-                  "measurements": ["count", "value"],
+                  "measurements": measurements,
                   "filter": [`greater-or-equal(datetime,${startDate}T00:00:00Z)`, `less-than(datetime,${endDate}T23:59:59Z)`]
                 }
               }
             };
-            // Add breakdown only if requested
             if (withBreakdown) {
                 body.data.attributes.by = ["$attributed_message"];
             }
@@ -256,7 +255,7 @@ export async function GET(request) {
                headers: { ...kHeaders, 'content-type': 'application/json' },
                body: JSON.stringify(body)
             });
-            const text = await aggRes.text(); // Get raw text to debug
+            const text = await aggRes.text();
             try {
                 return JSON.parse(text);
             } catch (e) {
@@ -264,14 +263,23 @@ export async function GET(request) {
             }
         };
 
-        // 4. Try Full Data (With Campaign Breakdown)
-        let aggJson = await fetchAggregates(true);
+        // 4. Try Full Data (With sum_value)
+        // FIX: Changed 'value' to 'sum_value' which is the correct aggregation for revenue
+        let measurements = ["count", "sum_value"];
+        let aggJson = await fetchAggregates(measurements, true);
 
-        // 5. Fallback: If Breakdown fails, try Totals Only
+        // 5. Fallback 1: If Breakdown fails, try No Breakdown
         if (aggJson.errors) {
              debugLog.klaviyo.logs.push(`Breakdown Failed: ${JSON.stringify(aggJson.errors[0]?.detail || aggJson.errors[0]?.title)}`);
-             debugLog.klaviyo.logs.push("Retrying without campaign breakdown...");
-             aggJson = await fetchAggregates(false);
+             debugLog.klaviyo.logs.push("Retrying without breakdown...");
+             aggJson = await fetchAggregates(measurements, false);
+        }
+
+        // 6. Fallback 2: If sum_value fails, try Count Only (no revenue)
+        if (aggJson.errors && JSON.stringify(aggJson.errors).includes("value")) {
+             debugLog.klaviyo.logs.push("Revenue 'sum_value' not supported for this metric. Fetching count only.");
+             measurements = ["count"];
+             aggJson = await fetchAggregates(measurements, false);
         }
 
         if (aggJson.errors) {
@@ -281,7 +289,8 @@ export async function GET(request) {
         }
         
         debugLog.klaviyo.status = 'Success';
-        return { data: aggJson.data, metricName };
+        // Pass measurements used so we know how to parse
+        return { data: aggJson.data, metricName, hasValue: measurements.includes("sum_value") };
 
       } catch (e) { 
         debugLog.klaviyo.status = 'Error'; 
@@ -371,50 +380,49 @@ export async function GET(request) {
         }));
     }
 
-    // Klaviyo Data Processing
     if (klaviyoData && klaviyoData.data && klaviyoData.data.attributes) {
         const dates = klaviyoData.data.attributes.dates;
         const results = klaviyoData.data.attributes.data;
+        const hasValue = klaviyoData.hasValue;
 
         if (results && results.length > 0) {
              const campaignMap = {};
              
              results.forEach(res => {
-                 // If dimensions exist (breakdown worked), use it. If not (fallback), treat as "Unknown/Aggregated"
                  const messageId = res.dimensions?.[0] || "Aggregated Sales";
-                 const totalRev = res.measurements.value.reduce((a, b) => a + b, 0);
+                 // FIX: Use sum_value instead of value
+                 const totalRev = hasValue ? res.measurements.sum_value.reduce((a, b) => a + b, 0) : 0;
                  const totalCount = res.measurements.count.reduce((a, b) => a + b, 0);
                  
-                 // Only add to campaigns list if breakdown worked
-                 if(res.dimensions && totalRev > 0) {
+                 if(res.dimensions && (totalRev > 0 || totalCount > 0)) {
                      campaignMap[messageId] = {
-                         id: messageId, name: messageId, // Klaviyo names require extra lookup
+                         id: messageId, name: messageId, 
                          amountSpent: 0, ctr: 0,
                          purchases: totalCount, purchaseConversionValue: totalRev,
                          purchaseRoas: '∞'
                      };
                  }
 
-                 // Add to Daily Trend
-                 res.measurements.value.forEach((val, idx) => {
+                 res.measurements.count.forEach((countVal, idx) => {
                      const dateStr = dates[idx].split('T')[0];
                      const entry = getOrInitDate(dateStr);
-                     entry.klaviyo.revenue += val;
-                     entry.klaviyo.conversions += res.measurements.count[idx];
-                     entry.revenue += val;
-                     entry.conversions += res.measurements.count[idx];
+                     const revenueVal = hasValue ? res.measurements.sum_value[idx] : 0;
+
+                     entry.klaviyo.revenue += revenueVal;
+                     entry.klaviyo.conversions += countVal;
+                     entry.revenue += revenueVal;
+                     entry.conversions += countVal;
                  });
              });
              klaviyoCampaigns = Object.values(campaignMap);
              
-             // If fallback mode (no breakdown), add a dummy row for the table
              if (klaviyoCampaigns.length === 0) {
+                 const totalC = results[0].measurements.count.reduce((a,b)=>a+b,0);
+                 const totalV = hasValue ? results[0].measurements.sum_value.reduce((a,b)=>a+b,0) : 0;
                  klaviyoCampaigns.push({
                      id: 'total', name: 'Total Klaviyo Sales (No Breakdown)',
                      amountSpent: 0, ctr: 0,
-                     purchases: results[0].measurements.count.reduce((a,b)=>a+b,0),
-                     purchaseConversionValue: results[0].measurements.value.reduce((a,b)=>a+b,0),
-                     purchaseRoas: '∞'
+                     purchases: totalC, purchaseConversionValue: totalV, purchaseRoas: '∞'
                  });
              }
         }
