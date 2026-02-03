@@ -210,16 +210,27 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            {/* WIDENED COLUMN for Campaign Name */}
-            <th className="py-3 pl-4 font-bold w-[40%]">Campaign</th>
-            {!isKlaviyo && <th className="py-3 text-right font-bold">Spend</th>}
-            {!isKlaviyo && <th className="py-3 text-right font-bold">CTR</th>}
-            {!isKlaviyo && <th className="py-3 text-right font-bold">ATC</th>}
-            {!isKlaviyo && <th className="py-3 text-right font-bold">Cost/ATC</th>}
-            <th className="py-3 text-right font-bold">Purchases</th>
-            {!isKlaviyo && <th className="py-3 text-right font-bold">Cost/Res</th>}
-            {!isKlaviyo && <th className="py-3 text-right font-bold">ROAS</th>}
-            <th className="py-3 text-right pr-4 font-bold">Value</th>
+            <th className="py-3 pl-4 font-bold w-[40%]">{isKlaviyo ? 'Campaign/Flow Name' : 'Campaign'}</th>
+            {isKlaviyo ? (
+                <>
+                  <th className="py-3 text-right font-bold">Type</th>
+                  <th className="py-3 text-right font-bold">Open Rate</th>
+                  <th className="py-3 text-right font-bold">Click Rate</th>
+                  <th className="py-3 text-right font-bold">Orders</th>
+                  <th className="py-3 text-right pr-4 font-bold">Revenue</th>
+                </>
+            ) : (
+                <>
+                  <th className="py-3 text-right font-bold">Spend</th>
+                  <th className="py-3 text-right font-bold">CTR</th>
+                  <th className="py-3 text-right font-bold">ATC</th>
+                  <th className="py-3 text-right font-bold">Cost/ATC</th>
+                  <th className="py-3 text-right font-bold">Purchases</th>
+                  <th className="py-3 text-right font-bold">Cost/Res</th>
+                  <th className="py-3 text-right font-bold">ROAS</th>
+                  <th className="py-3 text-right pr-4 font-bold">Value</th>
+                </>
+            )}
           </tr>
         </thead>
         <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
@@ -228,14 +239,26 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
             `}>
               <td className="py-4 pl-4 font-medium break-words">{row.name}</td>
-              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>}
-              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{row.ctr}%</td>}
-              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>}
-              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{fmt(row.costPerAddToCart)}</td>}
-              <td className="py-4 text-right tabular-nums">{row.purchases}</td>
-              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{fmt(row.costPerResult)}</td>}
-              {!isKlaviyo && <td className={`py-4 text-right tabular-nums font-bold ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{row.purchaseRoas}x</td>}
-              <td className="py-4 text-right pr-4 tabular-nums">{fmt(row.purchaseConversionValue)}</td>
+              {isKlaviyo ? (
+                  <>
+                    <td className="py-4 text-right tabular-nums text-xs uppercase text-gray-400">{row.type}</td>
+                    <td className="py-4 text-right tabular-nums">{row.openRate}%</td>
+                    <td className="py-4 text-right tabular-nums">{row.clickRate}%</td>
+                    <td className="py-4 text-right tabular-nums">{row.purchases}</td>
+                    <td className="py-4 text-right pr-4 tabular-nums">{fmt(row.purchaseConversionValue)}</td>
+                  </>
+              ) : (
+                  <>
+                    <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
+                    <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
+                    <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>
+                    <td className="py-4 text-right tabular-nums">{fmt(row.costPerAddToCart)}</td>
+                    <td className="py-4 text-right tabular-nums">{row.purchases}</td>
+                    <td className="py-4 text-right tabular-nums">{fmt(row.costPerResult)}</td>
+                    <td className={`py-4 text-right tabular-nums font-bold ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{row.purchaseRoas}x</td>
+                    <td className="py-4 text-right pr-4 tabular-nums">{fmt(row.purchaseConversionValue)}</td>
+                  </>
+              )}
             </tr>
           ))}
         </tbody>
