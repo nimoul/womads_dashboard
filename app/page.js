@@ -8,11 +8,27 @@ import {
   ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Calendar, X, Loader2, Moon, Sun, Heart, Terminal
 } from 'lucide-react';
 
-// --- Debug Component ---
+// --- Helper: Calculate Growth ---
+const calculateGrowth = (data, metricKey) => {
+  if (!data || data.length < 2) return 0;
+  
+  // Split data in half (Current vs Previous period)
+  const midPoint = Math.floor(data.length / 2);
+  const previousPeriod = data.slice(0, midPoint);
+  const currentPeriod = data.slice(midPoint);
+
+  const prevSum = previousPeriod.reduce((acc, curr) => acc + (curr[metricKey] || 0), 0);
+  const currSum = currentPeriod.reduce((acc, curr) => acc + (curr[metricKey] || 0), 0);
+
+  if (prevSum === 0) return 0;
+  return (((currSum - prevSum) / prevSum) * 100).toFixed(1);
+};
+
+// --- Debug Component (Fixed) ---
 const DebugPanel = ({ debug }) => {
   if (!debug) return null;
   return (
-    <div className="mt-12 p-6 bg-gray-900 rounded-xl border border-gray-800 text-left font-mono text-sm overflow-hidden">
+    <div className="mt-12 p-6 bg-gray-900 rounded-xl border border-gray-800 text-left font-mono text-sm overflow-hidden break-all whitespace-pre-wrap">
       <div className="flex items-center gap-2 mb-4 text-white">
         <Terminal className="w-4 h-4" />
         <h3 className="font-bold uppercase tracking-wider">System Status & Diagnostics</h3>
@@ -26,7 +42,7 @@ const DebugPanel = ({ debug }) => {
             <li>Ad Account ID: <span className={debug.envCheck?.fbAccount ? "text-green-400" : "text-red-500"}>{debug.envCheck?.fbAccount ? "YES" : "MISSING ID"}</span></li>
             <li>Connection: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></li>
             {debug.facebook?.error && (
-              <li className="mt-2 p-2 bg-red-900/20 text-red-300 rounded border border-red-900/50 break-all">
+              <li className="mt-2 p-3 bg-red-900/20 text-red-300 rounded border border-red-900/50">
                 Error: {debug.facebook.error}
               </li>
             )}
@@ -37,12 +53,12 @@ const DebugPanel = ({ debug }) => {
           <h4 className="text-orange-400 font-bold mb-2">Google Ads API Status</h4>
           <ul className="space-y-1">
              <li>Customer ID: <span className={debug.envCheck?.googleCustId ? "text-green-400" : "text-red-500"}>{debug.envCheck?.googleCustId ? "YES" : "MISSING"}</span></li>
+             <li>Manager ID: <span className={debug.envCheck?.googleManagerId ? "text-green-400" : "text-gray-500"}>{debug.envCheck?.googleManagerId ? "YES" : "NONE (May cause 404)"}</span></li>
              <li>Dev Token: <span className={debug.envCheck?.googleDevToken ? "text-green-400" : "text-red-500"}>{debug.envCheck?.googleDevToken ? "YES" : "MISSING"}</span></li>
-             <li>OAuth Keys: <span className={(debug.envCheck?.googleRefresh && debug.envCheck?.googleClientId) ? "text-green-400" : "text-red-500"}>{(debug.envCheck?.googleRefresh && debug.envCheck?.googleClientId) ? "YES" : "MISSING"}</span></li>
              <li>Token Swap: <span className={debug.google?.tokenSwap === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.tokenSwap}</span></li>
              <li>API Call: <span className={debug.google?.apiCall === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.apiCall}</span></li>
              {debug.google?.error && (
-              <li className="mt-2 p-2 bg-red-900/20 text-red-300 rounded border border-red-900/50 break-all">
+              <li className="mt-2 p-3 bg-red-900/20 text-red-300 rounded border border-red-900/50">
                 Error: {debug.google.error}
               </li>
             )}
@@ -77,7 +93,7 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue }) 
         <Icon className="w-5 h-5 text-gray-900 dark:text-gray-100 [.cute_&]:text-pink-600" />
       </div>
       <div className={`flex items-center space-x-1 text-sm font-medium ${isPositive ? 'text-emerald-600 dark:text-emerald-400 [.cute_&]:text-teal-500' : 'text-rose-500 dark:text-rose-400 [.cute_&]:text-rose-400'}`}>
-        <span>{change}%</span>
+        <span>{change > 0 ? '+' : ''}{change}%</span>
         {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
       </div>
     </div>
@@ -200,40 +216,32 @@ export default function Home() {
   const processedData = useMemo(() => {
     if (!apiData.trend) return [];
     return apiData.trend.map(day => {
-      // Calculate fields dynamically based on platform
-      let spend = 0, revenue = 0, conversions = 0;
-      let roas = 0;
-
+      let spend = 0, revenue = 0, conversions = 0, roas = 0;
       if (platformFilter === 'Facebook') {
-        spend = day.facebook.spend;
-        revenue = day.facebook.revenue;
-        conversions = day.facebook.conversions;
-        roas = day.facebook.roas;
+        spend = day.facebook.spend; revenue = day.facebook.revenue; conversions = day.facebook.conversions; roas = day.facebook.roas;
       } else if (platformFilter === 'Google') {
-        spend = day.google.spend;
-        revenue = day.google.revenue;
-        conversions = day.google.conversions;
-        roas = day.google.roas;
+        spend = day.google.spend; revenue = day.google.revenue; conversions = day.google.conversions; roas = day.google.roas;
       } else {
-        // All Channels
-        spend = day.spend;
-        revenue = day.revenue;
-        conversions = day.conversions;
-        roas = day.roas;
+        spend = day.spend; revenue = day.revenue; conversions = day.conversions; roas = day.roas;
       }
-
       return { name: day.name, spend, revenue, conversions, roas };
     });
   }, [apiData, platformFilter]);
 
+  // --- REAL-TIME KPI CALCULATION ---
   const totals = useMemo(() => {
-    // Recalculate Totals from the processed (filtered) data
     const totalSpend = processedData.reduce((acc, curr) => acc + curr.spend, 0);
     const totalRevenue = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
-    const totalConversions = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
+    const totalConversions = processedData.reduce((acc, curr) => acc + (curr.conversions || 0), 0);
     const totalRoas = totalSpend > 0 ? (totalRevenue / totalSpend).toFixed(2) : 0;
     
-    return { totalSpend, totalRevenue, totalRoas, totalConversions };
+    // Calculate Growth %
+    const spendGrowth = calculateGrowth(processedData, 'spend');
+    const revGrowth = calculateGrowth(processedData, 'revenue');
+    const roasGrowth = calculateGrowth(processedData, 'roas');
+    const convGrowth = calculateGrowth(processedData, 'conversions');
+
+    return { totalSpend, totalRevenue, totalRoas, totalConversions, spendGrowth, revGrowth, roasGrowth, convGrowth };
   }, [processedData]);
 
   const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(val);
@@ -276,7 +284,7 @@ export default function Home() {
         </nav>
 
         <div className="w-full px-8 py-8">
-          {/* Controls - Matched to Screenshot */}
+          {/* Controls */}
           <div className="flex flex-col xl:flex-row xl:items-center justify-between mb-6 gap-6">
             <div className="min-w-[250px]">
               <p className="text-gray-500 dark:text-gray-400 [.cute_&]:text-gray-400">
@@ -285,7 +293,6 @@ export default function Home() {
             </div>
             
             <div className="flex flex-col md:flex-row items-center gap-4">
-              {/* Platform Filter - Pill Style */}
               <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-1 flex">
                 {platformOptions.map((p) => (
                   <button key={p} onClick={() => setPlatformFilter(p)} className={`px-4 py-1.5 text-sm font-medium rounded-md transition-all ${platformFilter === p ? 'bg-gray-900 text-white shadow-sm dark:bg-white dark:text-gray-900' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400'}`}>
@@ -293,10 +300,7 @@ export default function Home() {
                   </button>
                 ))}
               </div>
-
               <div className="hidden md:block w-px h-8 bg-gray-200 dark:bg-gray-700 mx-2"></div>
-
-              {/* Time Filter - Rounded Square Style (Blue active) */}
               <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-1.5 flex whitespace-nowrap overflow-x-auto">
                 {timeFilters.map((range) => (
                   <button key={range} onClick={() => handleTimeRangeClick(range)} className={`px-3 py-1.5 text-xs font-bold rounded-md transition-all mx-0.5 ${timeRange === range ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700'}`}>
@@ -314,12 +318,12 @@ export default function Home() {
              </div>
           ) : (
             <>
-              {/* KPIs */}
+              {/* KPIs (Now Dynamic!) */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-                <MetricCard title="Total Spend" value={formatCurrency(totals.totalSpend)} change="12.5" isPositive={false} icon={DollarSign} subValue="Aggregated Ad Spend" />
-                <MetricCard title="Total Revenue" value={formatCurrency(totals.totalRevenue)} change="24.3" isPositive={true} icon={CreditCard} subValue="Tracked Purchase Value" />
-                <MetricCard title="Global ROAS" value={`${totals.totalRoas}x`} change="8.1" isPositive={true} icon={Target} subValue="Revenue / Spend" />
-                <MetricCard title="Total Conversions" value={totals.totalConversions} change="1.2" isPositive={true} icon={ShoppingCart} subValue="Purchase Events" />
+                <MetricCard title="Total Spend" value={formatCurrency(totals.totalSpend)} change={totals.spendGrowth} isPositive={totals.spendGrowth < 0} icon={DollarSign} subValue="Aggregated Ad Spend" />
+                <MetricCard title="Total Revenue" value={formatCurrency(totals.totalRevenue)} change={totals.revGrowth} isPositive={totals.revGrowth > 0} icon={CreditCard} subValue="Tracked Purchase Value" />
+                <MetricCard title="Global ROAS" value={`${totals.totalRoas}x`} change={totals.roasGrowth} isPositive={totals.roasGrowth > 0} icon={Target} subValue="Revenue / Spend" />
+                <MetricCard title="Total Conversions" value={totals.totalConversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Purchase Events" />
               </div>
 
               {/* Chart */}
@@ -341,7 +345,7 @@ export default function Home() {
                         <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} tickFormatter={(value) => `$${value}`} />
                         <YAxis yAxisId="right" orientation="right" hide={!showRoas} axisLine={false} tickLine={false} tick={{fill: themeColors.roas, fontSize: 12}} />
                         <Tooltip contentStyle={{borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.15)'}} />
-                        <Legend />
+                        <Legend wrapperStyle={{paddingTop: "20px"}} />
                         {showRevenue && <Area yAxisId="left" type="monotone" dataKey="revenue" name="Revenue" stroke={themeColors.revenue} strokeWidth={3} fillOpacity={1} fill="url(#colorRevenue)" />}
                         {showSpend && <Area yAxisId="left" type="monotone" dataKey="spend" name="Spend" stroke={themeColors.spend} strokeWidth={2} fillOpacity={1} fill="url(#colorSpend)" />}
                         {showRoas && <Line yAxisId="right" type="monotone" dataKey="roas" name="ROAS" stroke={themeColors.roas} strokeWidth={2} dot={{r: 4, fill: themeColors.roas}} />}
