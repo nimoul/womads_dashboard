@@ -152,7 +152,15 @@ const DebugPanel = ({ debug }) => {
             <div><h4 className="text-blue-400 font-bold mb-3 uppercase text-xs">Facebook</h4><p>Status: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></p></div>
             <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
             <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
-            <div><h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4><p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p></div>
+            <div>
+              <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4>
+              <p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p>
+              {debug.klaviyo?.logs?.length > 0 && (
+                <div className="mt-2 text-gray-600 text-[10px] max-h-20 overflow-y-auto border-t border-gray-800 pt-1">
+                  {debug.klaviyo.logs.map((l, i) => <div key={i}>{l}</div>)}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -202,11 +210,14 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
+            {/* WIDENED COLUMN for Campaign Name */}
             <th className="py-3 pl-4 font-bold w-[40%]">Campaign</th>
             {!isKlaviyo && <th className="py-3 text-right font-bold">Spend</th>}
             {!isKlaviyo && <th className="py-3 text-right font-bold">CTR</th>}
             {!isKlaviyo && <th className="py-3 text-right font-bold">ATC</th>}
+            {!isKlaviyo && <th className="py-3 text-right font-bold">Cost/ATC</th>}
             <th className="py-3 text-right font-bold">Purchases</th>
+            {!isKlaviyo && <th className="py-3 text-right font-bold">Cost/Res</th>}
             {!isKlaviyo && <th className="py-3 text-right font-bold">ROAS</th>}
             <th className="py-3 text-right pr-4 font-bold">Value</th>
           </tr>
@@ -220,7 +231,9 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
               {!isKlaviyo && <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>}
               {!isKlaviyo && <td className="py-4 text-right tabular-nums">{row.ctr}%</td>}
               {!isKlaviyo && <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>}
+              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{fmt(row.costPerAddToCart)}</td>}
               <td className="py-4 text-right tabular-nums">{row.purchases}</td>
+              {!isKlaviyo && <td className="py-4 text-right tabular-nums">{fmt(row.costPerResult)}</td>}
               {!isKlaviyo && <td className={`py-4 text-right tabular-nums font-bold ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{row.purchaseRoas}x</td>}
               <td className="py-4 text-right pr-4 tabular-nums">{fmt(row.purchaseConversionValue)}</td>
             </tr>
