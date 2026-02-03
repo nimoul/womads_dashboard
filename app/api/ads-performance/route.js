@@ -1,4 +1,4 @@
-// 1. FORCE DYNAMIC - MANDATORY FOR VERCEL
+// 1. FORCE DYNAMIC
 export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
@@ -29,26 +29,21 @@ const getDateRange = (range, customStart, customEnd) => {
     return { start: customStart, end: customEnd };
   }
 
-  // Anchor to Pacific Time to match Facebook Ad Account Timezone
-  const pacificString = new Date().toLocaleDateString("en-CA", { 
-    timeZone: "America/Los_Angeles" 
-  });
-  const anchor = new Date(pacificString); // 00:00:00 PT
+  // Anchor to Pacific Time
+  const pacificString = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const anchor = new Date(pacificString);
   
   const formatDate = (date) => date.toISOString().split('T')[0];
   let start = new Date(anchor);
   let end = new Date(anchor);
 
   switch (range) {
-    case 'Today':
-      // Start/End = Today
-      break;
+    case 'Today': break;
     case 'Yesterday':
       start.setDate(anchor.getDate() - 1);
       end.setDate(anchor.getDate() - 1);
       break;
     case '7D':
-      // Last 7 COMPLETED days (excludes today)
       end.setDate(anchor.getDate() - 1);
       start.setDate(anchor.getDate() - 7);
       break;
@@ -66,7 +61,6 @@ const getDateRange = (range, customStart, customEnd) => {
       break;
     case 'MTD':
       start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-      // MTD usually includes Today to see live spend
       break;
     case 'YTD':
       start = new Date(anchor.getFullYear(), 0, 1);
@@ -106,8 +100,7 @@ export async function GET(request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  // DEBUG LOG
-  const debugLog = { facebook: { status: 'Not Attempted', logs: [] }, google: { status: 'Not Attempted', logs: [] }, env: {}, dateRange: {} };
+  const debugLog = { facebook: { status: 'Not Attempted', logs: [] }, google: { status: 'Not Attempted', logs: [] }, pinterest: { status: 'Not Attempted', logs: [] }, env: {}, dateRange: {} };
 
   const { searchParams } = new URL(request.url);
   const range = searchParams.get('range') || '7D';
@@ -124,22 +117,22 @@ export async function GET(request) {
   const gCustId = process.env.GOOGLE_ADS_CUSTOMER_ID?.toString().replace(/\D/g, ''); 
   const gDevToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
   const gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, ''); 
+  
+  // Pinterest Vars
+  const pinToken = process.env.PINTEREST_ACCESS_TOKEN?.trim();
+  const pinAdAccountId = process.env.PINTEREST_AD_ACCOUNT_ID?.trim();
 
-  debugLog.env = { fb: !!fbToken, google: !!gDevToken };
+  debugLog.env = { fb: !!fbToken, google: !!gDevToken, pinterest: !!pinToken };
 
-  const [fbData, googleData] = await Promise.all([
+  const [fbData, googleData, pinterestData] = await Promise.all([
     // FACEBOOK
     (async () => {
       if (!fbToken || !fbId) return null;
       try {
-        // USE time_range INSTEAD OF preset TO MATCH DATES EXACTLY
         const timeRangeJSON = JSON.stringify({ since: startDate, until: endDate });
-        
-        // Add limit=1000 to fix 30D pagination dropping days
         const url = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=account&time_increment=1&time_range=${timeRangeJSON}&limit=1000&fields=spend,action_values,actions&access_token=${fbToken}`;
         const res = await fetch(url);
         const json = await res.json();
-        
         if (json.error) { debugLog.facebook.status = json.error.message; return null; }
 
         const campUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_range=${timeRangeJSON}&limit=1000&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
@@ -163,17 +156,11 @@ export async function GET(request) {
         if (gManagerId) headers['login-customer-id'] = gManagerId;
 
         const dateQuery = `segments.date BETWEEN '${startDate}' AND '${endDate}'`;
-
         const query = `SELECT segments.date, metrics.cost_micros, metrics.conversions_value, metrics.conversions FROM customer WHERE ${dateQuery} ORDER BY segments.date DESC`;
         
         const res = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query }) });
-        
-        // Check for HTML Error (404)
         const cType = res.headers.get("content-type");
-        if(cType && cType.includes("html")) {
-            debugLog.google.status = "HTML Error (Check v19 compatibility)";
-            return null;
-        }
+        if(cType && cType.includes("html")) { debugLog.google.status = "HTML Error"; return null; }
 
         const json = await res.json();
         if (json.error) { debugLog.google.status = JSON.stringify(json.error); return null; }
@@ -185,6 +172,43 @@ export async function GET(request) {
         debugLog.google.status = 'Success';
         return { trend: json.results || [], campaigns: campJson.results || [] };
       } catch (e) { debugLog.google.status = e.message; return null; }
+    })(),
+
+    // PINTEREST
+    (async () => {
+      if (!pinToken || !pinAdAccountId) return null;
+      try {
+        const baseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/analytics`;
+        const params = new URLSearchParams({
+          start_date: startDate,
+          end_date: endDate,
+          columns: 'SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_VALUE_IN_MICRO_DOLLAR',
+          granularity: 'DAY'
+        });
+
+        const res = await fetch(`${baseUrl}?${params.toString()}`, {
+          headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' }
+        });
+        
+        const json = await res.json();
+        if (json.code) { debugLog.pinterest.status = json.message; return null; }
+
+        // Campaign Fetch
+        const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
+        const campParams = new URLSearchParams({
+          start_date: startDate,
+          end_date: endDate,
+          columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_VALUE_IN_MICRO_DOLLAR',
+          granularity: 'TOTAL'
+        });
+        const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, {
+           headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' }
+        });
+        const campJson = await campRes.json();
+
+        debugLog.pinterest.status = 'Success';
+        return { trend: json || [], campaigns: campJson || [] };
+      } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })()
   ]);
 
@@ -192,10 +216,13 @@ export async function GET(request) {
   let finalTrend = [];
   let fbCampaigns = [];
   let googleCampaigns = [];
-  let source = (fbData || googleData) ? 'real' : 'mock';
+  let pinterestCampaigns = [];
+  
+  let source = (fbData || googleData || pinterestData) ? 'real' : 'mock';
 
-  if (!fbData && !googleData) source = 'error';
+  if (!fbData && !googleData && !pinterestData) source = 'error';
   else {
+    // 1. Process FB
     if (fbData) {
         fbData.trend.forEach(d => {
             finalTrend.push({
@@ -205,7 +232,8 @@ export async function GET(request) {
                 revenue: getActionValue(d.action_values, 'offsite_conversion.fb_pixel_purchase'),
                 conversions: getActionValue(d.actions, 'offsite_conversion.fb_pixel_purchase'),
                 facebook: { spend: Number(d.spend), revenue: getActionValue(d.action_values, 'offsite_conversion.fb_pixel_purchase'), conversions: getActionValue(d.actions, 'offsite_conversion.fb_pixel_purchase') },
-                google: { spend: 0, revenue: 0, conversions: 0 }
+                google: { spend: 0, revenue: 0, conversions: 0 },
+                pinterest: { spend: 0, revenue: 0, conversions: 0 }
             });
         });
         fbCampaigns = fbData.campaigns.map(c => ({
@@ -221,6 +249,7 @@ export async function GET(request) {
         }));
     }
 
+    // 2. Process Google
     if (googleData) {
         googleData.trend.forEach(row => {
             const dateKey = row.segments.date;
@@ -238,7 +267,8 @@ export async function GET(request) {
                     name: new Date(dateKey).toLocaleDateString('en-US', {month:'short', day:'numeric'}),
                     spend: s, revenue: r, conversions: c,
                     facebook: { spend: 0, revenue: 0, conversions: 0 },
-                    google: { spend: s, revenue: r, conversions: c }
+                    google: { spend: s, revenue: r, conversions: c },
+                    pinterest: { spend: 0, revenue: 0, conversions: 0 }
                 });
             }
         });
@@ -252,17 +282,64 @@ export async function GET(request) {
             costPerResult: 0, purchaseConversionValue: Number(row.metrics.conversionsValue)
         }));
     }
+
+    // 3. Process Pinterest
+    if (pinterestData) {
+        pinterestData.trend.forEach(row => {
+            const dateKey = row.DATE;
+            // Pinterest uses Micros (divide by 1,000,000)
+            const s = row.SPEND_IN_MICRO_DOLLAR / 1000000;
+            const r = row.TOTAL_VALUE_IN_MICRO_DOLLAR / 1000000; 
+            const c = row.TOTAL_CONVERSIONS; 
+
+            const existing = finalTrend.find(f => f.dateObj === dateKey);
+            if (existing) {
+                existing.pinterest = { spend: s, revenue: r, conversions: c };
+                existing.spend += s; existing.revenue += r; existing.conversions += c;
+            } else {
+                finalTrend.push({
+                    dateObj: dateKey,
+                    name: new Date(dateKey).toLocaleDateString('en-US', {month:'short', day:'numeric'}),
+                    spend: s, revenue: r, conversions: c,
+                    facebook: { spend: 0, revenue: 0, conversions: 0 },
+                    google: { spend: 0, revenue: 0, conversions: 0 },
+                    pinterest: { spend: s, revenue: r, conversions: c }
+                });
+            }
+        });
+
+        pinterestCampaigns = pinterestData.campaigns.map(row => {
+            const spend = row.SPEND_IN_MICRO_DOLLAR / 1000000;
+            const rev = row.TOTAL_VALUE_IN_MICRO_DOLLAR / 1000000;
+            const clicks = row.TOTAL_CLICKTHROUGH;
+            const imps = row.TOTAL_IMPRESSION;
+            const pur = row.TOTAL_CONVERSIONS;
+
+            return {
+                id: row.CAMPAIGN_ID, name: row.CAMPAIGN_NAME, status: 'Active',
+                amountSpent: spend,
+                ctr: imps ? ((clicks/imps)*100).toFixed(2) : 0,
+                addToCarts: 0, // Not standard
+                costPerAddToCart: 0,
+                purchases: pur,
+                purchaseRoas: spend ? (rev/spend).toFixed(2) : 0,
+                costPerResult: pur ? (spend/pur).toFixed(2) : 0,
+                purchaseConversionValue: rev
+            };
+        });
+    }
     
     finalTrend.sort((a,b) => new Date(a.dateObj) - new Date(b.dateObj));
     finalTrend = finalTrend.map(item => ({
          ...item,
          roas: item.spend ? (item.revenue/item.spend).toFixed(2) : 0,
-         facebook: { ...item.facebook, roas: item.facebook.spend ? (item.facebook.revenue/item.facebook.spend).toFixed(2) : 0 },
-         google: { ...item.google, roas: item.google.spend ? (item.google.revenue/item.google.spend).toFixed(2) : 0 }
+         facebook: { ...item.facebook, roas: item.facebook?.spend ? (item.facebook.revenue/item.facebook.spend).toFixed(2) : 0 },
+         google: { ...item.google, roas: item.google?.spend ? (item.google.revenue/item.google.spend).toFixed(2) : 0 },
+         pinterest: { ...item.pinterest, roas: item.pinterest?.spend ? (item.pinterest.revenue/item.pinterest.spend).toFixed(2) : 0 }
     }));
   }
 
   return NextResponse.json({
-    source, debug: debugLog, trend: finalTrend, campaigns: { facebook: fbCampaigns, google: googleCampaigns }, dateRange: { start: startDate, end: endDate }
+    source, debug: debugLog, trend: finalTrend, campaigns: { facebook: fbCampaigns, google: googleCampaigns, pinterest: pinterestCampaigns }, dateRange: { start: startDate, end: endDate }
   });
 }
