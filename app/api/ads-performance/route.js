@@ -67,12 +67,13 @@ async function fetchFacebookData(datePreset) {
   debugLog.envCheck.fbAccount = !!adAccountId;
 
   if (!accessToken || !adAccountId) {
-    debugLog.facebook.error = "Missing Environment Variables (FACEBOOK_ACCESS_TOKEN or FACEBOOK_AD_ACCOUNT_ID)";
+    debugLog.facebook.error = "Missing Environment Variables";
     return null;
   }
 
   try {
-    const trendUrl = `https://graph.facebook.com/v18.0/act_${adAccountId}/insights?level=account&time_increment=1&date_preset=${datePreset}&fields=spend,action_values,actions&access_token=${accessToken}`;
+    // Note: Using v19.0 to ensure longevity
+    const trendUrl = `https://graph.facebook.com/v19.0/act_${adAccountId}/insights?level=account&time_increment=1&date_preset=${datePreset}&fields=spend,action_values,actions&access_token=${accessToken}`;
     const trendRes = await fetch(trendUrl);
     const trendJson = await trendRes.json();
 
@@ -82,8 +83,7 @@ async function fetchFacebookData(datePreset) {
         return null;
     }
 
-    // 2. Campaign Data
-    const campUrl = `https://graph.facebook.com/v18.0/act_${adAccountId}/insights?level=campaign&date_preset=${datePreset}&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${accessToken}`;
+    const campUrl = `https://graph.facebook.com/v19.0/act_${adAccountId}/insights?level=campaign&date_preset=${datePreset}&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${accessToken}`;
     const campRes = await fetch(campUrl);
     const campJson = await campRes.json();
 
@@ -98,8 +98,13 @@ async function fetchFacebookData(datePreset) {
 
 // --- GOOGLE FETCH LOGIC ---
 async function fetchGoogleData(dateRange) {
-  const customerId = process.env.GOOGLE_ADS_CUSTOMER_ID; 
+  let customerId = process.env.GOOGLE_ADS_CUSTOMER_ID; 
   debugLog.envCheck.googleCustId = !!customerId;
+
+  if (customerId) {
+      // SANITIZATION: Remove dashes if user added them
+      customerId = customerId.replace(/-/g, '');
+  }
 
   // 1. Swap Token
   const accessToken = await getGoogleAccessToken();
@@ -115,10 +120,12 @@ async function fetchGoogleData(dateRange) {
   let dateCondition = "segments.date DURING LAST_7_DAYS";
   if (dateRange === 'Today') dateCondition = "segments.date DURING TODAY";
   if (dateRange === '14D') dateCondition = "segments.date DURING LAST_14_DAYS";
-  if (dateRange === '30D' || dateRange === 'MTD') dateCondition = "segments.date DURING LAST_30_DAYS";
+  if (dateRange === '30D') dateCondition = "segments.date DURING LAST_30_DAYS";
   if (dateRange === '90D') dateCondition = "segments.date DURING LAST_90_DAYS";
 
-  const baseUrl = `https://googleads.googleapis.com/v16/customers/${customerId}/googleAds:search`;
+  // UPDATED: Bumped version to v18 to prevent 404 HTML errors
+  const baseUrl = `https://googleads.googleapis.com/v18/customers/${customerId}/googleAds:search`;
+  
   const headers = {
     'Authorization': `Bearer ${accessToken}`,
     'developer-token': developerToken,
@@ -130,12 +137,23 @@ async function fetchGoogleData(dateRange) {
     
     // 1. Trend Query
     const trendQuery = `SELECT segments.date, metrics.cost_micros, metrics.conversions_value FROM customer WHERE ${dateCondition} ORDER BY segments.date DESC`;
+    
+    // SAFE FETCH: Handle non-JSON responses (HTML 404s)
     const trendRes = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query: trendQuery }) });
-    const trendJson = await trendRes.json();
+    const trendText = await trendRes.text(); // Get raw text first
+    
+    let trendJson;
+    try {
+        trendJson = JSON.parse(trendText);
+    } catch (e) {
+        // If it fails to parse, it's likely HTML error
+        throw new Error(`Invalid JSON response. Likely 404/500 HTML. Raw response snippet: ${trendText.substring(0, 100)}...`);
+    }
 
-    if (trendJson.error) {
+    if (!trendRes.ok || trendJson.error) {
         debugLog.google.apiCall = 'API Error';
-        debugLog.google.error = `Google API Error: ${JSON.stringify(trendJson.error)}`;
+        const errMsg = trendJson.error ? JSON.stringify(trendJson.error) : trendText;
+        debugLog.google.error = `Google API Error (${trendRes.status}): ${errMsg}`;
         return null;
     }
 
@@ -275,7 +293,7 @@ export async function GET(request) {
 
   return NextResponse.json({
     source: (fbData || googleData) ? 'real' : 'mock',
-    debug: debugLog, // SENDING DEBUG INFO TO FRONTEND
+    debug: debugLog, 
     trend: formattedTrend,
     campaigns: { facebook: fbCampaigns, google: googleCampaigns }
   });
