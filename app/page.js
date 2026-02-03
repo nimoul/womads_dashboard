@@ -2,10 +2,10 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Heart, Download
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -18,41 +18,118 @@ const calculateGrowth = (data, key) => {
   return (((curr - prev) / prev) * 100).toFixed(1);
 };
 
-// Robust ROAS Growth Calculator (Avoids summing ratios)
 const calculateRoasGrowth = (data) => {
   if (!data || data.length < 2) return 0;
   const mid = Math.floor(data.length / 2);
-  
   const prevSpend = data.slice(0, mid).reduce((sum, item) => sum + item.spend, 0);
   const prevRev = data.slice(0, mid).reduce((sum, item) => sum + item.revenue, 0);
   const currSpend = data.slice(mid).reduce((sum, item) => sum + item.spend, 0);
   const currRev = data.slice(mid).reduce((sum, item) => sum + item.revenue, 0);
-
   const prevRoas = prevSpend > 0 ? prevRev / prevSpend : 0;
   const currRoas = currSpend > 0 ? currRev / currSpend : 0;
-
   if (prevRoas === 0) return currRoas > 0 ? 100 : 0;
   return (((currRoas - prevRoas) / prevRoas) * 100).toFixed(1);
 };
 
-const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(val);
+const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val);
+const formatNumber = (val) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val);
 
 const getTimeLabel = (range) => {
-  if(range === 'Today') return "Today";
-  if(range === '7D') return "Last 7 Days";
-  if(range === '14D') return "Last 14 Days";
-  if(range === '30D') return "Last 30 Days";
-  if(range === 'MTD') return "Month to Date";
-  if(range === 'YTD') return "Year to Date";
-  return range;
+  if(range === 'Today') return "TODAY";
+  if(range === 'Yesterday') return "YESTERDAY";
+  return range.toUpperCase();
 }
 
 const getCompareLabel = (range) => {
   if(range === 'Today') return "vs yesterday";
-  return `vs previous ${range.toLowerCase()} period`;
+  if(range === 'Yesterday') return "vs day before";
+  return `vs prev ${range.toLowerCase()}`;
 }
 
-// --- COMPONENTS ---
+// --- LOGIN COMPONENT ---
+const LoginScreen = ({ onLogin }) => {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      const data = await res.json();
+      
+      if (data.success) {
+        onLogin(data.token);
+      } else {
+        setError(data.message || 'Invalid credentials');
+      }
+    } catch (err) {
+      setError('Connection failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#0f1115]">
+      <div className="bg-gray-900 p-8 rounded-2xl border border-gray-800 shadow-2xl w-full max-w-md">
+        <div className="flex justify-center mb-6">
+          <div className="p-3 bg-blue-600 rounded-xl"><Lock className="w-6 h-6 text-white" /></div>
+        </div>
+        <h2 className="text-2xl font-bold text-white text-center mb-2">Restricted Access</h2>
+        <p className="text-gray-400 text-center mb-8 text-sm">Please identify yourself to view metrics.</p>
+        
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Username</label>
+            <input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Enter username" />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Password</label>
+            <input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Enter password" />
+          </div>
+          {error && <p className="text-red-400 text-sm text-center">{error}</p>}
+          <button type="submit" disabled={loading} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-colors disabled:opacity-50 flex justify-center">
+            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Authenticate'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+// --- DEBUG PANEL ---
+const DebugPanel = ({ debug }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  if (!debug) return null;
+
+  return (
+    <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden">
+      <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-4 text-white bg-gray-900 hover:bg-gray-800 transition-colors">
+        <div className="flex items-center gap-2"><Terminal className="w-4 h-4 text-green-400" /><h3 className="font-bold uppercase tracking-wider">System Diagnostics</h3></div>
+        <div className="flex items-center gap-2 text-xs text-gray-500"><span>{isOpen ? 'Hide' : 'Show'} Status</span>{isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</div>
+      </button>
+      {isOpen && (
+        <div className="p-6 border-t border-gray-800 break-all whitespace-pre-wrap">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 text-gray-400">
+            <div><h4 className="text-blue-400 font-bold mb-3 uppercase text-xs">Facebook</h4><p>Status: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></p></div>
+            <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// --- METRIC CARD ---
 const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, timeLabel, compareLabel, theme }) => (
   <div className={`p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border
     ${theme === 'cute' 
@@ -60,7 +137,7 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
       : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
     }
   `}>
-    <div className="flex justify-between items-start mb-4">
+    <div className="flex justify-between items-start mb-2">
       <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100'}`}>
         <Icon className="w-5 h-5" />
       </div>
@@ -70,11 +147,14 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
       </div>
     </div>
     <div>
-      <div className="flex justify-between items-end">
-         <p className={`text-sm font-medium mb-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{title}</p>
-         <span className="text-[10px] text-gray-400 uppercase tracking-wide bg-gray-50 dark:bg-gray-700 px-2 py-0.5 rounded">{timeLabel}</span>
+      {/* MOVED CHIP UP */}
+      <div className="flex flex-col items-start gap-1 mb-1">
+         <div className="flex justify-between w-full items-end">
+            <p className={`text-sm font-medium ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{title}</p>
+            <span className="text-[10px] uppercase font-bold tracking-wider bg-gray-100 dark:bg-gray-700 text-gray-500 px-2 py-0.5 rounded-full">{timeLabel}</span>
+         </div>
       </div>
-      <h3 className={`text-2xl font-bold ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{value}</h3>
+      <h3 className={`text-2xl font-bold my-1 ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{value}</h3>
       <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>
         {compareLabel}
       </p>
@@ -93,7 +173,8 @@ const CampaignTable = ({ data, theme }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            <th className="py-3 pl-4 font-bold min-w-[200px]">Campaign</th>
+            {/* WIDENED COLUMN for Campaign Name */}
+            <th className="py-3 pl-4 font-bold w-[40%]">Campaign</th>
             <th className="py-3 text-right font-bold">Spend</th>
             <th className="py-3 text-right font-bold">CTR</th>
             <th className="py-3 text-right font-bold">Add to Cart</th>
@@ -109,7 +190,7 @@ const CampaignTable = ({ data, theme }) => {
             <tr key={row.id} className={`border-b transition-colors
                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
             `}>
-              <td className="py-4 pl-4 font-medium"><div className="truncate max-w-[200px]" title={row.name}>{row.name}</div></td>
+              <td className="py-4 pl-4 font-medium break-words">{row.name}</td>
               <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
               <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
               <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>
@@ -127,13 +208,22 @@ const CampaignTable = ({ data, theme }) => {
 };
 
 export default function Home() {
-  const [theme, setTheme] = useState('light'); // 'light' | 'dark' | 'cute'
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authToken, setAuthToken] = useState('');
+  
+  const [theme, setTheme] = useState('light');
   const [timeRange, setTimeRange] = useState('7D');
   const [platformFilter, setPlatformFilter] = useState('All');
+  const [chartType, setChartType] = useState('bar'); // 'bar' or 'area'
+  
   const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [] }, debug: null });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  
   const [showRevenue, setShowRevenue] = useState(true);
   const [showSpend, setShowSpend] = useState(true);
+  const [showRoas, setShowRoas] = useState(false);
+  const [showPurchases, setShowPurchases] = useState(false);
+  
   const [currentTime, setCurrentTime] = useState('');
 
   // Clock
@@ -142,19 +232,23 @@ export default function Home() {
     t(); const i = setInterval(t, 60000); return () => clearInterval(i);
   }, []);
 
-  // API Call
+  // Fetch Data (Only if authenticated)
   useEffect(() => {
+    if (!isAuthenticated) return;
     const fetchData = async () => {
       setLoading(true);
       try {
-        const response = await fetch(`/api/ads-performance?range=${timeRange}`);
+        const response = await fetch(`/api/ads-performance?range=${timeRange}`, {
+            headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        if (response.status === 401) { setIsAuthenticated(false); return; }
         const data = await response.json();
         setApiData(data);
       } catch (error) { console.error(error); } 
       finally { setLoading(false); }
     };
     fetchData();
-  }, [timeRange]);
+  }, [timeRange, isAuthenticated, authToken]);
 
   const processedData = useMemo(() => {
     if (!apiData.trend) return [];
@@ -173,15 +267,12 @@ export default function Home() {
     const c = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
     const roas = s > 0 ? (r / s).toFixed(2) : 0;
     
-    // Fixed Growth Logic
-    const sG = calculateGrowth(processedData, 'spend');
-    const rG = calculateGrowth(processedData, 'revenue');
-    const cG = calculateGrowth(processedData, 'conversions');
-    const roasG = calculateRoasGrowth(processedData); // Separate helper for ROAS
-
     return { 
       spend: s, revenue: r, roas, conversions: c,
-      spendGrowth: sG, revGrowth: rG, roasGrowth: roasG, convGrowth: cG
+      spendGrowth: calculateGrowth(processedData, 'spend'),
+      revGrowth: calculateGrowth(processedData, 'revenue'),
+      roasGrowth: calculateRoasGrowth(processedData),
+      convGrowth: calculateGrowth(processedData, 'conversions')
     };
   }, [processedData]);
 
@@ -192,23 +283,34 @@ export default function Home() {
   };
 
   const getThemeColors = () => {
-    if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', grid: '#FCE7F3', text: '#9CA3AF' };
-    if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', grid: '#374151', text: '#9CA3AF' };
-    return { revenue: '#3B82F6', spend: '#6366f1', grid: '#E5E7EB', text: '#6B7280' };
+    if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
+    if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
+    return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' };
   };
   const themeColors = getThemeColors();
   
-  const handleDownloadDebug = () => {
-    if (!apiData.debug) return;
-    const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'womads-debug-log.json';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+  // Custom Tooltip
+  const renderTooltip = (props) => {
+    if (!props.active || !props.payload) return null;
+    return (
+      <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
+        <p className="mb-2 font-semibold text-sm">{props.label}</p>
+        {props.payload.map((entry, idx) => (
+          <div key={idx} className="flex items-center gap-2 text-xs mb-1">
+            <span className="w-2 h-2 rounded-full" style={{backgroundColor: entry.color}}></span>
+            <span className="capitalize">{entry.name}:</span>
+            <span className="font-mono font-bold">
+              {entry.name === 'ROAS' ? `${entry.value}x` : entry.name === 'Purchases' ? entry.value : formatCurrency(entry.value)}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
   };
+
+  if (!isAuthenticated) {
+    return <LoginScreen onLogin={(token) => { setAuthToken(token); setIsAuthenticated(true); }} />;
+  }
 
   return (
     <div className={`${theme} transition-colors duration-500`}>
@@ -262,7 +364,7 @@ export default function Home() {
                 <div className={`p-1 rounded-lg border shadow-sm flex overflow-x-auto max-w-[600px]
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
-                   {['Today', '7D', '14D', '30D', 'MTD', '90D', 'YTD', '365D', 'Lifetime', 'Custom'].map(r => (
+                   {['Today', 'Yesterday', '7D', '14D', '30D', 'MTD', '90D', 'YTD', '365D', 'Lifetime', 'Custom'].map(r => (
                      <button key={r} onClick={() => setTimeRange(r)} className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap 
                         ${timeRange === r 
                            ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-blue-600 text-white') 
@@ -290,9 +392,19 @@ export default function Home() {
                 `}>
                    <div className="flex justify-between items-center mb-8">
                       <h3 className="font-bold text-lg">Performance Trends</h3>
-                      <div className="flex gap-2">
-                        <button onClick={() => setShowRevenue(!showRevenue)} className={`px-3 py-1 text-xs rounded border ${showRevenue ? (theme === 'cute' ? 'bg-pink-50 text-pink-700 border-pink-200' : 'bg-blue-50 text-blue-700 border-blue-200') : 'text-gray-500'}`}>Revenue</button>
-                        <button onClick={() => setShowSpend(!showSpend)} className={`px-3 py-1 text-xs rounded border ${showSpend ? (theme === 'cute' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200') : 'text-gray-500'}`}>Spend</button>
+                      <div className="flex items-center gap-4">
+                        {/* Chart Type Toggle */}
+                        <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
+                           <button onClick={() => setChartType('bar')} className={`p-1.5 rounded-md ${chartType === 'bar' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`} title="Bar Chart"><BarChart2 className="w-4 h-4" /></button>
+                           <button onClick={() => setChartType('area')} className={`p-1.5 rounded-md ${chartType === 'area' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`} title="Area Chart"><TrendingUp className="w-4 h-4" /></button>
+                        </div>
+                        <div className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-2"></div>
+                        <div className="flex gap-2">
+                          <button onClick={() => setShowRevenue(!showRevenue)} className={`px-3 py-1 text-xs rounded border transition-colors ${showRevenue ? (theme === 'cute' ? 'bg-pink-50 text-pink-700 border-pink-200' : 'bg-blue-50 text-blue-700 border-blue-200') : 'text-gray-500'}`}>Revenue</button>
+                          <button onClick={() => setShowSpend(!showSpend)} className={`px-3 py-1 text-xs rounded border transition-colors ${showSpend ? (theme === 'cute' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200') : 'text-gray-500'}`}>Spend</button>
+                          <button onClick={() => setShowPurchases(!showPurchases)} className={`px-3 py-1 text-xs rounded border transition-colors ${showPurchases ? (theme === 'cute' ? 'bg-teal-50 text-teal-700 border-teal-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200') : 'text-gray-500'}`}>Purchases</button>
+                          <button onClick={() => setShowRoas(!showRoas)} className={`px-3 py-1 text-xs rounded border transition-colors ${showRoas ? (theme === 'cute' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-orange-50 text-orange-700 border-orange-200') : 'text-gray-500'}`}>ROAS</button>
+                        </div>
                       </div>
                    </div>
                    <div className="h-[400px]">
@@ -300,11 +412,25 @@ export default function Home() {
                        <ComposedChart data={processedData}>
                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={themeColors.grid} />
                          <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} dy={10} />
-                         <YAxis axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} tickFormatter={(val) => `$${val}`} />
-                         <Tooltip contentStyle={{borderRadius: '12px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)'}} />
+                         <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} tickFormatter={(val) => `$${formatNumber(val)}`} />
+                         <YAxis yAxisId="right" orientation="right" hide={!showRoas && !showPurchases} axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} />
+                         <Tooltip content={renderTooltip} />
                          <Legend wrapperStyle={{paddingTop: "40px"}} />
-                         {showRevenue && <Area type="monotone" dataKey="revenue" name="Revenue" stroke={themeColors.revenue} fill={themeColors.revenue} fillOpacity={0.1} strokeWidth={3} />}
-                         {showSpend && <Area type="monotone" dataKey="spend" name="Spend" stroke={themeColors.spend} fill={themeColors.spend} fillOpacity={0.1} strokeWidth={2} />}
+                         
+                         {/* Dynamic Chart Type */}
+                         {chartType === 'area' ? (
+                           <>
+                             {showRevenue && <Area yAxisId="left" type="monotone" dataKey="revenue" name="Revenue" stroke={themeColors.revenue} fill={themeColors.revenue} fillOpacity={0.1} strokeWidth={3} />}
+                             {showSpend && <Area yAxisId="left" type="monotone" dataKey="spend" name="Spend" stroke={themeColors.spend} fill={themeColors.spend} fillOpacity={0.1} strokeWidth={2} />}
+                           </>
+                         ) : (
+                           <>
+                             {showRevenue && <Bar yAxisId="left" dataKey="revenue" name="Revenue" fill={themeColors.revenue} radius={[4, 4, 0, 0]} />}
+                             {showSpend && <Bar yAxisId="left" dataKey="spend" name="Spend" fill={themeColors.spend} radius={[4, 4, 0, 0]} />}
+                           </>
+                         )}
+                         {showPurchases && <Bar yAxisId="right" dataKey="conversions" name="Purchases" fill={themeColors.purchases} radius={[4, 4, 0, 0]} barSize={10} />}
+                         {showRoas && <Line yAxisId="right" type="monotone" dataKey="roas" name="ROAS" stroke={themeColors.roas} strokeWidth={2} dot={{r: 4}} />}
                        </ComposedChart>
                      </ResponsiveContainer>
                    </div>
@@ -322,21 +448,7 @@ export default function Home() {
                  </div>
               </div>
 
-              <div className="mt-12 p-6 bg-gray-950 rounded-xl text-left border border-gray-800">
-                 <div className="flex justify-between items-center mb-4">
-                    <h3 className="text-white font-mono text-sm uppercase"><Terminal className="inline w-4 h-4 mr-2" />System Status</h3>
-                    <button onClick={handleDownloadDebug} className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded"><Download className="w-3 h-3" /> Download Logs</button>
-                 </div>
-                 <div className="grid grid-cols-2 gap-4 text-xs font-mono text-gray-400">
-                    <div>
-                       <p>FB Status: <span className={apiData.debug?.facebook.status === 'Success' ? 'text-green-400' : 'text-red-500'}>{apiData.debug?.facebook.status}</span></p>
-                    </div>
-                    <div>
-                       <p>Google Status: <span className={apiData.debug?.google.status === 'Success' ? 'text-green-400' : 'text-red-500'}>{apiData.debug?.google.status}</span></p>
-                       {apiData.debug?.google.logs?.length > 0 && <p className="mt-1 text-gray-600 truncate">{apiData.debug.google.logs[apiData.debug.google.logs.length-1]}</p>}
-                    </div>
-                 </div>
-              </div>
+              <DebugPanel debug={apiData.debug} />
             </>
           )}
         </div>
