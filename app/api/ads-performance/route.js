@@ -1,137 +1,309 @@
 import { NextResponse } from 'next/server';
 
-// --- REAL API FETCHING LOGIC ---
-async function fetchFacebookData(timeRange) {
-  const accessToken = process.env.FACEBOOK_ACCESS_TOKEN;
-  const adAccountId = process.env.FACEBOOK_AD_ACCOUNT_ID;
-  if (!accessToken || !adAccountId) return null;
+// --- HELPER 1: Facebook Data Parser ---
+// Finds specific actions (purchases, revenue) inside Facebook's complex arrays
+const getActionValue = (actions, actionType) => {
+  if (!actions) return 0;
+  const action = actions.find(a => a.action_type === actionType);
+  return action ? Number(action.value) : 0;
+};
+
+// --- HELPER 2: Google OAuth Token Swapper ---
+// Swaps your Refresh Token for a temporary Access Token
+async function getGoogleAccessToken() {
+  const refresh_token = process.env.GOOGLE_ADS_REFRESH_TOKEN;
+  const client_id = process.env.GOOGLE_ADS_CLIENT_ID;
+  const client_secret = process.env.GOOGLE_ADS_CLIENT_SECRET;
+
+  if (!refresh_token || !client_id || !client_secret) {
+    console.error("Missing Google Keys");
+    return null;
+  }
 
   try {
-    const url = `https://graph.facebook.com/v18.0/act_${adAccountId}/insights?level=campaign&fields=campaign_name,spend,actions,purchase_roas,website_purchase_roas&date_preset=maximum&access_token=${accessToken}`;
-    const res = await fetch(url);
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id,
+        client_secret,
+        refresh_token,
+        grant_type: 'refresh_token',
+      }),
+    });
     const data = await res.json();
-    return data;
-  } catch (error) {
-    console.error("FB API Error:", error);
+    return data.access_token;
+  } catch (e) {
+    console.error("Google Token Error", e);
     return null;
   }
 }
 
-async function fetchGoogleData(timeRange) {
-  // Google Ads requires detailed OAuth setup
-  return null;
+// --- FACEBOOK FETCH LOGIC ---
+async function fetchFacebookData(datePreset) {
+  const accessToken = process.env.FACEBOOK_ACCESS_TOKEN;
+  const adAccountId = process.env.FACEBOOK_AD_ACCOUNT_ID;
+  
+  if (!accessToken || !adAccountId) return null;
+
+  try {
+    // 1. Trend Data (Account Level)
+    const trendUrl = `https://graph.facebook.com/v18.0/act_${adAccountId}/insights?level=account&time_increment=1&date_preset=${datePreset}&fields=spend,action_values,actions&access_token=${accessToken}`;
+    const trendRes = await fetch(trendUrl);
+    const trendJson = await trendRes.json();
+
+    // 2. Campaign Data
+    const campUrl = `https://graph.facebook.com/v18.0/act_${adAccountId}/insights?level=campaign&date_preset=${datePreset}&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${accessToken}`;
+    const campRes = await fetch(campUrl);
+    const campJson = await campRes.json();
+
+    if (trendJson.error) console.error("FB API Error:", trendJson.error.message);
+
+    return { 
+      trend: trendJson.data || [], 
+      campaigns: campJson.data || [] 
+    };
+  } catch (error) {
+    console.error("FB Network Error", error);
+    return null;
+  }
+}
+
+// --- GOOGLE FETCH LOGIC ---
+async function fetchGoogleData(dateRange) {
+  const customerId = process.env.GOOGLE_ADS_CUSTOMER_ID; 
+  const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+  const accessToken = await getGoogleAccessToken();
+
+  if (!customerId || !developerToken || !accessToken) return null;
+
+  // Map "7D", "30D" to Google Date Ranges
+  let dateCondition = "segments.date DURING LAST_7_DAYS";
+  if (dateRange === 'Today') dateCondition = "segments.date DURING TODAY";
+  if (dateRange === '14D') dateCondition = "segments.date DURING LAST_14_DAYS";
+  if (dateRange === '30D' || dateRange === 'MTD') dateCondition = "segments.date DURING LAST_30_DAYS";
+  if (dateRange === '90D') dateCondition = "segments.date DURING LAST_90_DAYS";
+
+  const baseUrl = `https://googleads.googleapis.com/v16/customers/${customerId}/googleAds:search`;
+  const headers = {
+    'Authorization': `Bearer ${accessToken}`,
+    'developer-token': developerToken,
+    'Content-Type': 'application/json',
+  };
+
+  try {
+    // 1. Trend Query (Grouped by Date)
+    const trendQuery = `
+      SELECT segments.date, metrics.cost_micros, metrics.conversions_value 
+      FROM customer 
+      WHERE ${dateCondition} 
+      ORDER BY segments.date DESC
+    `;
+    const trendRes = await fetch(baseUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ query: trendQuery })
+    });
+    const trendJson = await trendRes.json();
+
+    // 2. Campaign Query
+    const campQuery = `
+      SELECT campaign.id, campaign.name, campaign.status, 
+             metrics.cost_micros, metrics.clicks, metrics.impressions, 
+             metrics.conversions, metrics.conversions_value
+      FROM campaign 
+      WHERE ${dateCondition} AND campaign.status = 'ENABLED'
+    `;
+    const campRes = await fetch(baseUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ query: campQuery })
+    });
+    const campJson = await campRes.json();
+
+    return { 
+      trend: trendJson.results || [], 
+      campaigns: campJson.results || [] 
+    };
+  } catch (e) {
+    console.error("Google API Error", e);
+    return null;
+  }
 }
 
 // --- MOCK DATA GENERATOR (Fallback) ---
+// Kept just in case API limits are hit or keys fail, so the app doesn't crash
 const generateMockData = (daysCount) => {
   const data = [];
   const today = new Date();
-  
   for (let i = daysCount; i >= 0; i--) {
-    const date = new Date(today);
-    date.setDate(date.getDate() - i);
-    const dateStr = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    
-    const fbSpend = Math.floor(Math.random() * 500) + 200;
-    const googleSpend = Math.floor(Math.random() * 600) + 300;
-    const fbRoas = 2.0 + Math.random() * 1.5;
-    const googleRoas = 2.5 + Math.random() * 2;
-    
-    data.push({
-      name: dateStr,
-      spend: fbSpend + googleSpend,
-      revenue: Math.floor((fbSpend * fbRoas) + (googleSpend * googleRoas)),
-      roas: (((fbSpend * fbRoas) + (googleSpend * googleRoas)) / (fbSpend + googleSpend)).toFixed(2),
-      facebook: {
-        spend: fbSpend,
-        revenue: Math.floor(fbSpend * fbRoas),
-        roas: fbRoas.toFixed(2)
-      },
-      google: {
-        spend: googleSpend,
-        revenue: Math.floor(googleSpend * googleRoas),
-        roas: googleRoas.toFixed(2)
-      }
-    });
+      const date = new Date(today);
+      date.setDate(date.getDate() - i);
+      const dateStr = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const fbSpend = Math.floor(Math.random() * 500) + 200;
+      const googleSpend = Math.floor(Math.random() * 600) + 300;
+      const fbRoas = 2.0 + Math.random() * 1.5;
+      const googleRoas = 2.5 + Math.random() * 2;
+      data.push({
+        name: dateStr,
+        spend: fbSpend + googleSpend,
+        revenue: Math.floor((fbSpend * fbRoas) + (googleSpend * googleRoas)),
+        roas: (((fbSpend * fbRoas) + (googleSpend * googleRoas)) / (fbSpend + googleSpend)).toFixed(2),
+        facebook: { spend: fbSpend, revenue: Math.floor(fbSpend * fbRoas), roas: fbRoas.toFixed(2) },
+        google: { spend: googleSpend, revenue: Math.floor(googleSpend * googleRoas), roas: googleRoas.toFixed(2) }
+      });
   }
   return data;
 };
-
-// Generates data matching the specific columns in your screenshot
 const generateMockCampaigns = (platform) => {
-  const campaigns = [
-    { name: "Prospecting - Broad - US", status: "Active" },
-    { name: "Retargeting - Visitors 7D", status: "Active" },
-    { name: "DABA - Best Sellers", status: "Active" },
-    { name: "TOF - Interests - Fashion", status: "Paused" },
-    { name: "BOF - Abandoned Cart", status: "Active" },
-    { name: "Advantage+ Shopping", status: "Active" }
-  ];
-
-  return campaigns.map((camp, idx) => {
-    const spend = Math.floor(Math.random() * 5000) + 1000;
-    const impressions = Math.floor(spend * (Math.random() * 20 + 20));
-    const clicks = Math.floor(impressions * (Math.random() * 0.02 + 0.01));
-    const addToCarts = Math.floor(clicks * 0.15); // Adds to cart
-    const purchases = Math.floor(addToCarts * 0.3); // Purchases
-    
-    // Revenue (Purchase conversion value)
-    const revenue = Math.floor(purchases * (Math.random() * 50 + 50)); 
-
-    return {
-      id: `${platform}-${idx}`,
-      name: camp.name,
-      status: camp.status,
-      // 1. Amount spent
-      amountSpent: spend,
-      // 2. CTR (link click-through)
-      ctr: ((clicks / impressions) * 100).toFixed(2),
-      // 3. Adds to cart
-      addToCarts: addToCarts,
-      // 4. Cost per add to cart
-      costPerAddToCart: addToCarts > 0 ? (spend / addToCarts).toFixed(2) : "0.00",
-      // 5. Purchases
-      purchases: purchases,
-      // 6. Purchase ROAS
-      purchaseRoas: spend > 0 ? (revenue / spend).toFixed(2) : "0.00",
-      // 7. Cost per result (Assuming Result = Purchase here)
-      costPerResult: purchases > 0 ? (spend / purchases).toFixed(2) : "0.00",
-      // 8. Purchase conversion value
-      purchaseConversionValue: revenue
-    };
-  });
+    return [{ id: 'mock-1', name: 'Demo Campaign (Connect Keys to Fix)', status: 'Active', amountSpent: 1000, ctr: 1.2, addToCarts: 50, costPerAddToCart: 20, purchases: 10, costPerResult: 100, purchaseRoas: 2.5, purchaseConversionValue: 2500 }];
 };
 
+// --- MAIN API ROUTE ---
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
-  const timeRange = searchParams.get('range') || '7D';
+  const range = searchParams.get('range') || '7D';
   
-  let days = 7;
-  if (timeRange === 'Today') days = 0;
-  if (timeRange === '14D') days = 14;
-  if (timeRange === '30D' || timeRange === 'MTD') days = 30;
-  if (timeRange === '90D') days = 90;
-  if (timeRange === '365D' || timeRange === 'YTD') days = 180;
-  if (timeRange === 'Lifetime') days = 365;
+  // Map Frontend Range to Facebook Presets
+  let fbPreset = 'last_7d';
+  if (range === 'Today') fbPreset = 'today';
+  if (range === '14D') fbPreset = 'last_14d';
+  if (range === '30D' || range === 'MTD') fbPreset = 'last_30d';
+  if (range === '90D') fbPreset = 'last_90d';
 
-  // Try real API, fallback to mock
-  const fbData = await fetchFacebookData(timeRange);
-  const googleData = await fetchGoogleData(timeRange);
+  // Fetch both in parallel
+  const [fbData, googleData] = await Promise.all([
+    fetchFacebookData(fbPreset),
+    fetchGoogleData(range)
+  ]);
 
-  let responseData;
+  let finalTrend = [];
+  let fbCampaigns = [];
+  let googleCampaigns = [];
+  
+  // Use mock if BOTH fail
+  let source = (fbData || googleData) ? 'real' : 'mock';
 
-  if (!fbData && !googleData) {
-    responseData = {
-      source: 'mock',
-      trend: generateMockData(days),
-      campaigns: {
-        facebook: generateMockCampaigns('fb'),
-        google: generateMockCampaigns('google')
-      }
-    };
+  if (source === 'mock') {
+    let days = 7;
+    if (range === '30D') days = 30;
+    if (range === '90D') days = 90;
+    finalTrend = generateMockData(days);
+    fbCampaigns = generateMockCampaigns('facebook');
+    googleCampaigns = generateMockCampaigns('google');
   } else {
-    responseData = { source: 'real', trend: [], campaigns: {} }; 
+    // --- NORMALIZE FACEBOOK DATA ---
+    if (fbData) {
+        const fbTrendMap = fbData.trend.map(d => ({
+            date: d.date_start,
+            spend: Number(d.spend),
+            revenue: getActionValue(d.action_values, 'offsite_conversion.fb_pixel_purchase')
+        }));
+
+        fbCampaigns = fbData.campaigns.map(c => {
+            const spend = Number(c.spend);
+            const rev = getActionValue(c.action_values, 'offsite_conversion.fb_pixel_purchase');
+            const pur = getActionValue(c.actions, 'offsite_conversion.fb_pixel_purchase');
+            const atc = getActionValue(c.actions, 'offsite_conversion.fb_pixel_add_to_cart');
+            const clicks = Number(c.inline_link_clicks);
+            const imps = Number(c.impressions);
+            
+            return {
+                id: c.id,
+                name: c.campaign_name,
+                status: 'Active',
+                amountSpent: spend,
+                ctr: imps ? ((clicks/imps)*100).toFixed(2) : 0,
+                addToCarts: atc,
+                costPerAddToCart: atc ? (spend/atc).toFixed(2) : 0,
+                purchases: pur,
+                purchaseRoas: spend ? (rev/spend).toFixed(2) : 0,
+                costPerResult: pur ? (spend/pur).toFixed(2) : 0,
+                purchaseConversionValue: rev
+            };
+        });
+
+        // Add FB to Master Trend
+        fbTrendMap.forEach(item => {
+            finalTrend.push({
+                date: item.date,
+                facebook: { spend: item.spend, revenue: item.revenue },
+                google: { spend: 0, revenue: 0 },
+                totalSpend: item.spend,
+                totalRevenue: item.revenue
+            });
+        });
+    }
+
+    // --- NORMALIZE GOOGLE DATA ---
+    if (googleData) {
+        // Google returns "micros" (multiply by 1,000,000)
+        const googleTrendMap = googleData.trend.map(row => ({
+            date: row.segments.date,
+            spend: Number(row.metrics.costMicros) / 1000000,
+            revenue: Number(row.metrics.conversionsValue)
+        }));
+
+        googleCampaigns = googleData.campaigns.map(row => {
+            const spend = Number(row.metrics.costMicros) / 1000000;
+            const rev = Number(row.metrics.conversionsValue);
+            const pur = Number(row.metrics.conversions);
+            const clicks = Number(row.metrics.clicks);
+            const imps = Number(row.metrics.impressions);
+
+            return {
+                id: row.campaign.id,
+                name: row.campaign.name,
+                status: row.campaign.status,
+                amountSpent: spend,
+                ctr: imps ? ((clicks/imps)*100).toFixed(2) : 0,
+                addToCarts: 0, // Not standard in Google Ads API without custom setup
+                costPerAddToCart: 0,
+                purchases: pur,
+                purchaseRoas: spend ? (rev/spend).toFixed(2) : 0,
+                costPerResult: pur ? (spend/pur).toFixed(2) : 0,
+                purchaseConversionValue: rev
+            };
+        });
+
+        // Merge Google into Master Trend
+        googleTrendMap.forEach(gItem => {
+            const existing = finalTrend.find(f => f.date === gItem.date);
+            if (existing) {
+                existing.google = { spend: gItem.spend, revenue: gItem.revenue };
+                existing.totalSpend += gItem.spend;
+                existing.totalRevenue += gItem.revenue;
+            } else {
+                finalTrend.push({
+                    date: gItem.date,
+                    facebook: { spend: 0, revenue: 0 },
+                    google: { spend: gItem.spend, revenue: gItem.revenue },
+                    totalSpend: gItem.spend,
+                    totalRevenue: gItem.revenue
+                });
+            }
+        });
+    }
+    
+    // Format dates for Chart (e.g. "Feb 2") and sort chronologically
+    finalTrend = finalTrend
+        .sort((a, b) => new Date(a.date) - new Date(b.date))
+        .map(item => ({
+            name: new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+            spend: item.totalSpend,
+            revenue: item.totalRevenue,
+            roas: item.totalSpend ? (item.totalRevenue / item.totalSpend).toFixed(2) : 0,
+            facebook: { ...item.facebook, roas: item.facebook.spend ? (item.facebook.revenue/item.facebook.spend).toFixed(2) : 0 },
+            google: { ...item.google, roas: item.google.spend ? (item.google.revenue/item.google.spend).toFixed(2) : 0 }
+        }));
   }
 
-  return NextResponse.json(responseData);
+  return NextResponse.json({
+    source,
+    trend: finalTrend,
+    campaigns: {
+      facebook: fbCampaigns,
+      google: googleCampaigns
+    }
+  });
 }
