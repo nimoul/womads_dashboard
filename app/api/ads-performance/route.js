@@ -177,7 +177,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // KLAVIYO (UPDATED ROBUST SEARCH)
+    // KLAVIYO (AUDIT MODE)
     (async () => {
       if (!klaviyoKey) return null;
       try {
@@ -186,45 +186,38 @@ export async function GET(request) {
         let placedOrderId = null;
         let metricName = "";
 
-        // 1. Exact Matches (With Proper Encoding)
+        // 1. Exact Matches
         const candidates = ["Placed Order", "Ordered Product", "Complete Purchase"];
         for (const name of candidates) {
-             const encodedName = encodeURIComponent(name); // FIX: Encode space as %20
+             const encodedName = encodeURIComponent(name);
              const res = await fetch(`https://a.klaviyo.com/api/metrics/?filter=equals(name,"${name}")`, { headers: kHeaders });
              const json = await res.json();
              if (json.data?.[0]?.id) {
                  placedOrderId = json.data[0].id;
                  metricName = name;
-                 debugLog.klaviyo.logs.push(`Exact Match: ${name}`);
+                 debugLog.klaviyo.logs.push(`Exact Match Found: ${name}`);
                  break;
              }
         }
 
-        // 2. Pagination Scan (If Exact fails)
+        // 2. Pagination Scan (Up to 20 pages now)
         if (!placedOrderId) {
-            debugLog.klaviyo.logs.push("Retry: Deep Scan (Multi-page)");
+            debugLog.klaviyo.logs.push("Starting Deep Scan (20 Pages)");
             let nextLink = `https://a.klaviyo.com/api/metrics/`;
             let pagesScanned = 0;
             
-            while (nextLink && !placedOrderId && pagesScanned < 3) { // Limit to 3 pages
+            while (nextLink && !placedOrderId && pagesScanned < 20) { 
                 const res = await fetch(nextLink, { headers: kHeaders });
                 const json = await res.json();
                 const metrics = json.data || [];
                 
-                // Find "Order" related metric, strictly filtering out shipping/returns
-                const candidate = metrics.find(m => {
-                    const n = m.attributes.name.toLowerCase();
-                    const matchesSales = (n === 'placed order' || n === 'ordered product');
-                    // Backup fuzzy logic
-                    const fuzzySales = (n.includes('order') && n.includes('product'));
-                    const isBad = n.includes('shipment') || n.includes('update') || n.includes('refund') || n.includes('return') || n.includes('cancel') || n.includes('fulfillment');
-                    return (matchesSales || fuzzySales) && !isBad;
-                });
+                // Find "Placed Order" case-insensitive
+                const candidate = metrics.find(m => m.attributes.name.toLowerCase() === 'placed order');
 
                 if (candidate) {
                     placedOrderId = candidate.id;
                     metricName = candidate.attributes.name;
-                    debugLog.klaviyo.logs.push(`Selected Metric: ${metricName}`);
+                    debugLog.klaviyo.logs.push(`Deep Scan Found: ${metricName}`);
                 }
                 
                 nextLink = json.links?.next;
@@ -233,11 +226,11 @@ export async function GET(request) {
         }
 
         if (!placedOrderId) { 
-            debugLog.klaviyo.status = "No Valid Sales Metric Found"; 
+            debugLog.klaviyo.status = "Failed: 'Placed Order' not found in first 20 pages."; 
             return null; 
         }
 
-        // 3. Fetch Data
+        // 3. Fetch Aggregates
         const aggBody = {
           "data": {
             "type": "metric-aggregate",
@@ -250,6 +243,8 @@ export async function GET(request) {
             }
           }
         };
+        debugLog.klaviyo.logs.push(`Querying Metric ID: ${placedOrderId} (${metricName})`);
+
         const aggRes = await fetch('https://a.klaviyo.com/api/metric-aggregates/', {
            method: 'POST',
            headers: { ...kHeaders, 'content-type': 'application/json' },
@@ -257,6 +252,20 @@ export async function GET(request) {
         });
         const aggJson = await aggRes.json();
         
+        // --- LOG RAW RESPONSE FOR DEBUGGING ---
+        if (aggJson.data) {
+             const dataPoints = aggJson.data.attributes?.data?.length || 0;
+             debugLog.klaviyo.logs.push(`API Returned ${dataPoints} data points.`);
+             if (dataPoints > 0) {
+                // Log the first result to see structure
+                debugLog.klaviyo.logs.push(`Sample Data: ${JSON.stringify(aggJson.data.attributes.data[0])}`);
+             } else {
+                debugLog.klaviyo.logs.push(`Warning: API returned 0 results for this date range.`);
+             }
+        } else {
+             debugLog.klaviyo.logs.push(`API Error/Empty: ${JSON.stringify(aggJson)}`);
+        }
+
         debugLog.klaviyo.status = 'Success';
         return { data: aggJson.data };
       } catch (e) { 
@@ -358,7 +367,7 @@ export async function GET(request) {
                  const totalCount = res.measurements.count.reduce((a, b) => a + b, 0);
                  if(totalRev > 0) {
                      campaignMap[messageId] = {
-                         id: messageId, name: messageId, // Needs ID lookup to get name, skipped for speed
+                         id: messageId, name: messageId, // Needs separate lookup for name
                          amountSpent: 0, ctr: 0,
                          purchases: totalCount, purchaseConversionValue: totalRev,
                          purchaseRoas: '∞'
