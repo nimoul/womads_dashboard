@@ -95,6 +95,7 @@ const CustomDatePicker = ({ isOpen, onClose, onApply }) => {
   );
 };
 
+// --- LOGIN SCREEN WITH LOGO ---
 const LoginScreen = ({ onLogin }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -127,28 +128,72 @@ const LoginScreen = ({ onLogin }) => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0f1115]">
-      <div className="bg-gray-900 p-8 rounded-2xl border border-gray-800 shadow-2xl w-full max-w-md">
-        <div className="flex justify-center mb-6">
-          <div className="p-3 bg-blue-600 rounded-xl"><Lock className="w-6 h-6 text-white" /></div>
-        </div>
-        <h2 className="text-2xl font-bold text-white text-center mb-2">Restricted Access</h2>
-        <p className="text-gray-400 text-center mb-8 text-sm">Please identify yourself to view metrics.</p>
+    <div className="min-h-screen flex items-center justify-center bg-[#FDF2F8] relative overflow-hidden font-sans">
+      <style jsx>{`
+        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-20px); } 100% { transform: translateY(0px); } }
+        @keyframes gradient-x { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+        .animate-float { animation: float 6s ease-in-out infinite; }
+        .animate-gradient-x { background-size: 200% 200%; animation: gradient-x 15s ease infinite; }
+      `}</style>
+
+      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-purple-200/40 rounded-full blur-[120px] animate-float" />
+      <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-pink-200/40 rounded-full blur-[120px] animate-float" style={{animationDelay: '2s'}} />
+
+      <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-md relative z-10">
         
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Username</label>
-            <input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Enter username" />
+        <div className="flex flex-col items-center mb-10">
+          {/* REPLACED ICON WITH LOGO IMAGE */}
+          <img 
+            src="/Womads-Logo.png" 
+            alt="Womads Logo" 
+            className="h-20 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" 
+          />
+          <h1 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 animate-gradient-x text-center leading-tight">
+            Womads Paid Marketing Report
+          </h1>
+          <p className="text-slate-500 text-sm mt-2 font-medium">Restricted Access Portal</p>
+        </div>
+        
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <div className="space-y-4">
+            <div className="group">
+              <input 
+                type="text" 
+                value={username} 
+                onChange={e=>setUsername(e.target.value)} 
+                className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" 
+                placeholder="Username" 
+              />
+            </div>
+            <div className="group">
+              <input 
+                type="password" 
+                value={password} 
+                onChange={e=>setPassword(e.target.value)} 
+                className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" 
+                placeholder="Password" 
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Password</label>
-            <input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Enter password" />
-          </div>
-          {error && <p className="text-red-400 text-sm text-center">{error}</p>}
-          <button type="submit" disabled={loading} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-colors disabled:opacity-50 flex justify-center">
-            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Authenticate'}
+
+          {error && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-100 text-center animate-pulse">
+              <p className="text-red-500 text-xs font-bold">{error}</p>
+            </div>
+          )}
+
+          <button 
+            type="submit" 
+            disabled={loading} 
+            className="w-full bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-400 hover:to-violet-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-pink-200 transform hover:translate-y-[-2px] hover:shadow-xl transition-all duration-300 flex justify-center items-center"
+          >
+            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Enter Dashboard'}
           </button>
         </form>
+        
+        <div className="mt-8 text-center">
+           <p className="text-[10px] text-slate-400 font-medium uppercase tracking-widest">Secured by Womads Analytics</p>
+        </div>
       </div>
     </div>
   );
@@ -218,6 +263,7 @@ const CampaignTable = ({ data, theme }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
+            {/* WIDENED COLUMN for Campaign Name */}
             <th className="py-3 pl-4 font-bold w-[40%]">Campaign</th>
             <th className="py-3 text-right font-bold">Spend</th>
             <th className="py-3 text-right font-bold">CTR</th>
@@ -277,7 +323,6 @@ export default function Home() {
   useEffect(() => {
     setMounted(true);
     
-    // Auth Recovery (24h validity)
     const storedToken = localStorage.getItem('dashboard_token');
     const storedLoginTime = localStorage.getItem('dashboard_login_time');
     
@@ -290,13 +335,11 @@ export default function Home() {
         setAuthToken(storedToken);
         setIsAuthenticated(true);
       } else {
-        // Expired
         localStorage.removeItem('dashboard_token');
         localStorage.removeItem('dashboard_login_time');
       }
     }
 
-    // Theme Recovery
     const storedTheme = localStorage.getItem('dashboard_theme');
     if (storedTheme) {
       setTheme(storedTheme);
@@ -321,7 +364,6 @@ export default function Home() {
         }
         const response = await fetch(url, { headers: { 'Authorization': `Bearer ${authToken}` } });
         if (response.status === 401) { 
-            // Invalid token on server side
             setIsAuthenticated(false); 
             localStorage.removeItem('dashboard_token');
             return; 
@@ -337,7 +379,6 @@ export default function Home() {
   const handleLoginSuccess = (token) => {
     setAuthToken(token);
     setIsAuthenticated(true);
-    // Save to Local Storage
     localStorage.setItem('dashboard_token', token);
     localStorage.setItem('dashboard_login_time', Date.now().toString());
   };
@@ -423,7 +464,6 @@ export default function Home() {
     const a = document.createElement('a'); a.href = url; a.download = 'womads-debug-log.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
   };
 
-  // Prevent Hydration Mismatch (Don't render anything until mounted)
   if (!mounted) return null;
 
   if (!isAuthenticated) return <LoginScreen onLogin={handleLoginSuccess} />;
@@ -439,9 +479,8 @@ export default function Home() {
         `}>
           <div className="flex justify-between items-center">
             <div className="flex items-center space-x-3">
-              <div className={`w-8 h-8 rounded-lg flex items-center justify-center 
-                 ${theme === 'cute' ? 'bg-pink-400 text-white shadow-pink-200' : 'bg-gray-900 text-white'}
-              `}><Activity className="w-5 h-5" /></div>
+              {/* REPLACED ICON WITH LOGO IMAGE IN DASHBOARD */}
+              <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto object-contain" />
               <h1 className="text-xl font-bold">Womads Paid Marketing Report</h1>
             </div>
             <div className="flex items-center space-x-4">
