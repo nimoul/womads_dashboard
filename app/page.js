@@ -261,13 +261,13 @@ export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
   
-  const [theme, setTheme] = useState('light');
+  const [theme, setTheme] = useState('cute');
   const [timeRange, setTimeRange] = useState('7D');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  const [platformFilter, setPlatformFilter] = useState('All');
+  const [platformFilter, setPlatformFilter] = useState('Facebook');
   const [chartType, setChartType] = useState('bar'); 
   const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [] }, debug: null, dateRange: {} });
   const [loading, setLoading] = useState(false);
