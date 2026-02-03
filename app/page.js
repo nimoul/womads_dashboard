@@ -5,7 +5,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -46,7 +46,55 @@ const getCompareLabel = (range) => {
   return `vs prev ${range.toLowerCase()}`;
 }
 
-// --- LOGIN COMPONENT ---
+// --- COMPONENTS ---
+const DateRangeChip = ({ start, end, theme }) => {
+  if (!start || !end) return null;
+  const f = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return (
+    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
+       ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}
+    `}>
+      <Calendar className="w-3 h-3" />
+      <span>{f(start)} - {f(end)}</span>
+    </div>
+  );
+};
+
+const CustomDatePicker = ({ isOpen, onClose, onApply }) => {
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl shadow-2xl w-full max-w-sm border border-gray-200 dark:border-gray-800">
+        <div className="flex justify-between items-center mb-4">
+          <h3 className="font-bold text-lg dark:text-white">Select Custom Range</h3>
+          <button onClick={onClose}><X className="w-5 h-5 text-gray-500" /></button>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Start Date</label>
+            <input type="date" value={start} onChange={e => setStart(e.target.value)} className="w-full p-2 border rounded dark:bg-gray-800 dark:border-gray-700 dark:text-white" />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">End Date</label>
+            <input type="date" value={end} onChange={e => setEnd(e.target.value)} className="w-full p-2 border rounded dark:bg-gray-800 dark:border-gray-700 dark:text-white" />
+          </div>
+          <button 
+            onClick={() => onApply(start, end)} 
+            disabled={!start || !end}
+            className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded disabled:opacity-50"
+          >
+            Apply Range
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const LoginScreen = ({ onLogin }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -106,7 +154,6 @@ const LoginScreen = ({ onLogin }) => {
   );
 };
 
-// --- DEBUG PANEL ---
 const DebugPanel = ({ debug }) => {
   const [isOpen, setIsOpen] = useState(false);
   if (!debug) return null;
@@ -129,7 +176,6 @@ const DebugPanel = ({ debug }) => {
   );
 };
 
-// --- METRIC CARD ---
 const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, timeLabel, compareLabel, theme }) => (
   <div className={`p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border
     ${theme === 'cute' 
@@ -147,7 +193,6 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
       </div>
     </div>
     <div>
-      {/* MOVED CHIP UP */}
       <div className="flex flex-col items-start gap-1 mb-1">
          <div className="flex justify-between w-full items-end">
             <p className={`text-sm font-medium ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{title}</p>
@@ -173,13 +218,12 @@ const CampaignTable = ({ data, theme }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            {/* WIDENED COLUMN for Campaign Name */}
             <th className="py-3 pl-4 font-bold w-[40%]">Campaign</th>
             <th className="py-3 text-right font-bold">Spend</th>
             <th className="py-3 text-right font-bold">CTR</th>
-            <th className="py-3 text-right font-bold">Add to Cart</th>
+            <th className="py-3 text-right font-bold">ATC</th>
             <th className="py-3 text-right font-bold">Cost/ATC</th>
-            <th className="py-3 text-right font-bold">Purchases</th>
+            <th className="py-3 text-right font-bold">Pur</th>
             <th className="py-3 text-right font-bold">Cost/Res</th>
             <th className="py-3 text-right font-bold">ROAS</th>
             <th className="py-3 text-right pr-4 font-bold">Value</th>
@@ -208,23 +252,56 @@ const CampaignTable = ({ data, theme }) => {
 };
 
 export default function Home() {
+  const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
   
   const [theme, setTheme] = useState('light');
   const [timeRange, setTimeRange] = useState('7D');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const [showDatePicker, setShowDatePicker] = useState(false);
+
   const [platformFilter, setPlatformFilter] = useState('All');
-  const [chartType, setChartType] = useState('bar'); // 'bar' or 'area'
-  
-  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [] }, debug: null });
+  const [chartType, setChartType] = useState('bar'); 
+  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [] }, debug: null, dateRange: {} });
   const [loading, setLoading] = useState(false);
   
   const [showRevenue, setShowRevenue] = useState(true);
   const [showSpend, setShowSpend] = useState(true);
   const [showRoas, setShowRoas] = useState(false);
   const [showPurchases, setShowPurchases] = useState(false);
-  
   const [currentTime, setCurrentTime] = useState('');
+
+  // 1. Mount Check & Storage Recovery (Runs once on mount)
+  useEffect(() => {
+    setMounted(true);
+    
+    // Auth Recovery (24h validity)
+    const storedToken = localStorage.getItem('dashboard_token');
+    const storedLoginTime = localStorage.getItem('dashboard_login_time');
+    
+    if (storedToken && storedLoginTime) {
+      const now = Date.now();
+      const loginTime = parseInt(storedLoginTime, 10);
+      const oneDay = 24 * 60 * 60 * 1000;
+      
+      if (now - loginTime < oneDay) {
+        setAuthToken(storedToken);
+        setIsAuthenticated(true);
+      } else {
+        // Expired
+        localStorage.removeItem('dashboard_token');
+        localStorage.removeItem('dashboard_login_time');
+      }
+    }
+
+    // Theme Recovery
+    const storedTheme = localStorage.getItem('dashboard_theme');
+    if (storedTheme) {
+      setTheme(storedTheme);
+    }
+  }, []);
 
   // Clock
   useEffect(() => {
@@ -232,23 +309,55 @@ export default function Home() {
     t(); const i = setInterval(t, 60000); return () => clearInterval(i);
   }, []);
 
-  // Fetch Data (Only if authenticated)
+  // API Call
   useEffect(() => {
     if (!isAuthenticated) return;
     const fetchData = async () => {
       setLoading(true);
       try {
-        const response = await fetch(`/api/ads-performance?range=${timeRange}`, {
-            headers: { 'Authorization': `Bearer ${authToken}` }
-        });
-        if (response.status === 401) { setIsAuthenticated(false); return; }
+        let url = `/api/ads-performance?range=${timeRange}`;
+        if (timeRange === 'Custom' && customStart && customEnd) {
+            url += `&start=${customStart}&end=${customEnd}`;
+        }
+        const response = await fetch(url, { headers: { 'Authorization': `Bearer ${authToken}` } });
+        if (response.status === 401) { 
+            // Invalid token on server side
+            setIsAuthenticated(false); 
+            localStorage.removeItem('dashboard_token');
+            return; 
+        }
         const data = await response.json();
         setApiData(data);
       } catch (error) { console.error(error); } 
       finally { setLoading(false); }
     };
     fetchData();
-  }, [timeRange, isAuthenticated, authToken]);
+  }, [timeRange, isAuthenticated, authToken, customStart, customEnd]);
+
+  const handleLoginSuccess = (token) => {
+    setAuthToken(token);
+    setIsAuthenticated(true);
+    // Save to Local Storage
+    localStorage.setItem('dashboard_token', token);
+    localStorage.setItem('dashboard_login_time', Date.now().toString());
+  };
+
+  const handleTimeRangeClick = (range) => {
+    if (range === 'Custom') {
+        setShowDatePicker(true);
+    } else {
+        setTimeRange(range);
+        setCustomStart('');
+        setCustomEnd('');
+    }
+  };
+
+  const handleCustomDateApply = (start, end) => {
+      setCustomStart(start);
+      setCustomEnd(end);
+      setTimeRange('Custom');
+      setShowDatePicker(false);
+  };
 
   const processedData = useMemo(() => {
     if (!apiData.trend) return [];
@@ -277,9 +386,9 @@ export default function Home() {
   }, [processedData]);
 
   const toggleTheme = () => {
-    if (theme === 'light') setTheme('dark');
-    else if (theme === 'dark') setTheme('cute');
-    else setTheme('light');
+    const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light');
+    setTheme(newTheme);
+    localStorage.setItem('dashboard_theme', newTheme);
   };
 
   const getThemeColors = () => {
@@ -289,7 +398,6 @@ export default function Home() {
   };
   const themeColors = getThemeColors();
   
-  // Custom Tooltip
   const renderTooltip = (props) => {
     if (!props.active || !props.payload) return null;
     return (
@@ -308,12 +416,21 @@ export default function Home() {
     );
   };
 
-  if (!isAuthenticated) {
-    return <LoginScreen onLogin={(token) => { setAuthToken(token); setIsAuthenticated(true); }} />;
-  }
+  const handleDownloadDebug = () => {
+    if (!apiData.debug) return;
+    const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'womads-debug-log.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  };
+
+  // Prevent Hydration Mismatch (Don't render anything until mounted)
+  if (!mounted) return null;
+
+  if (!isAuthenticated) return <LoginScreen onLogin={handleLoginSuccess} />;
 
   return (
     <div className={`${theme} transition-colors duration-500`}>
+      <CustomDatePicker isOpen={showDatePicker} onClose={()=>setShowDatePicker(false)} onApply={handleCustomDateApply} />
       <div className={`min-h-screen font-sans pb-12 
         ${theme === 'cute' ? 'bg-pink-50/30 text-slate-800' : 'bg-[#F5F5F7] dark:bg-[#0f1115] text-gray-900 dark:text-gray-100'}
       `}>
@@ -329,6 +446,9 @@ export default function Home() {
             </div>
             <div className="flex items-center space-x-4">
                {apiData.source === 'mock' && <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-800 rounded">Demo Mode</span>}
+               {/* DATE CHIP */}
+               <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
+               
                <div className={`hidden lg:flex items-center px-4 py-1.5 rounded-full border
                   ${theme === 'cute' ? 'bg-white border-pink-100 text-pink-400' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}
                `}><span className="text-xs font-bold mr-2">EST</span><span className="text-sm font-mono">{currentTime}</span></div>
@@ -365,7 +485,7 @@ export default function Home() {
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
                    {['Today', 'Yesterday', '7D', '14D', '30D', 'MTD', '90D', 'YTD', '365D', 'Lifetime', 'Custom'].map(r => (
-                     <button key={r} onClick={() => setTimeRange(r)} className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap 
+                     <button key={r} onClick={() => handleTimeRangeClick(r)} className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap 
                         ${timeRange === r 
                            ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-blue-600 text-white') 
                            : 'text-gray-500'}
@@ -393,10 +513,9 @@ export default function Home() {
                    <div className="flex justify-between items-center mb-8">
                       <h3 className="font-bold text-lg">Performance Trends</h3>
                       <div className="flex items-center gap-4">
-                        {/* Chart Type Toggle */}
                         <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
-                           <button onClick={() => setChartType('bar')} className={`p-1.5 rounded-md ${chartType === 'bar' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`} title="Bar Chart"><BarChart2 className="w-4 h-4" /></button>
-                           <button onClick={() => setChartType('area')} className={`p-1.5 rounded-md ${chartType === 'area' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`} title="Area Chart"><TrendingUp className="w-4 h-4" /></button>
+                           <button onClick={() => setChartType('bar')} className={`p-1.5 rounded-md ${chartType === 'bar' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><BarChart2 className="w-4 h-4" /></button>
+                           <button onClick={() => setChartType('area')} className={`p-1.5 rounded-md ${chartType === 'area' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><TrendingUp className="w-4 h-4" /></button>
                         </div>
                         <div className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-2"></div>
                         <div className="flex gap-2">
@@ -417,7 +536,6 @@ export default function Home() {
                          <Tooltip content={renderTooltip} />
                          <Legend wrapperStyle={{paddingTop: "40px"}} />
                          
-                         {/* Dynamic Chart Type */}
                          {chartType === 'area' ? (
                            <>
                              {showRevenue && <Area yAxisId="left" type="monotone" dataKey="revenue" name="Revenue" stroke={themeColors.revenue} fill={themeColors.revenue} fillOpacity={0.1} strokeWidth={3} />}
