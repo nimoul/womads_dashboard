@@ -168,8 +168,8 @@ export default function Home() {
     const totalSpend = processedData.reduce((acc, curr) => acc + curr.spend, 0);
     const totalRevenue = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
     const totalRoas = totalSpend > 0 ? (totalRevenue / totalSpend).toFixed(2) : 0;
-    // Mock conversion for totals
-    const totalConversions = Math.floor(totalRevenue / 80); 
+    // Estimate total conversions based on Google/FB data or fallback
+    const totalConversions = processedData.reduce((acc, curr) => acc + (curr.conversions || 0), 0);
     return { totalSpend, totalRevenue, totalRoas, totalConversions };
   }, [processedData]);
 
