@@ -1,4 +1,4 @@
-// 1. FORCE DYNAMIC
+// 1. FORCE DYNAMIC - MANDATORY FOR VERCEL
 export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
@@ -183,12 +183,12 @@ export async function GET(request) {
       try {
         const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json' };
         
-        // 1. Attempt to find "Placed Order"
+        // 1. Attempt to find "Placed Order" (Exact match)
         let metricsRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Placed Order")', { headers: kHeaders });
         let metricsJson = await metricsRes.json();
         let placedOrderId = metricsJson.data?.[0]?.id;
 
-        // 2. Retry with "Ordered Product" if "Placed Order" not found
+        // 2. Retry with "Ordered Product"
         if (!placedOrderId) {
              debugLog.klaviyo.logs.push("Retry: Looking for 'Ordered Product'");
              metricsRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Ordered Product")', { headers: kHeaders });
@@ -196,13 +196,26 @@ export async function GET(request) {
              placedOrderId = metricsJson.data?.[0]?.id;
         }
 
-        // 3. Fail State: List available metrics so user can debug
-        if (!placedOrderId) { 
+        // 3. Fallback: Search manually in the first page of metrics for *any* order metric
+        if (!placedOrderId) {
+            debugLog.klaviyo.logs.push("Retry: Fuzzy search for 'Order'");
             const allMetricsRes = await fetch('https://a.klaviyo.com/api/metrics/', { headers: kHeaders });
             const allMetrics = await allMetricsRes.json();
-            const availableNames = allMetrics.data?.map(m => m.attributes.name).slice(0, 5).join(", ");
-            debugLog.klaviyo.status = `Metric not found. Found: ${availableNames}`; 
-            return null; 
+            
+            // Find a metric that contains "Order" but isn't negative (refund/cancel)
+            const candidate = allMetrics.data?.find(m => {
+                const name = m.attributes.name.toLowerCase();
+                return name.includes('order') && !name.includes('refund') && !name.includes('return') && !name.includes('cancel');
+            });
+
+            if (candidate) {
+                placedOrderId = candidate.id;
+                debugLog.klaviyo.logs.push(`Found metric: ${candidate.attributes.name}`);
+            } else {
+                const availableNames = allMetrics.data?.map(m => m.attributes.name).slice(0, 15).join(", ");
+                debugLog.klaviyo.status = `Metric not found. Scanned: ${availableNames}`; 
+                return null;
+            }
         }
 
         // 4. Fetch Aggregates
