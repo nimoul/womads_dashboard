@@ -205,11 +205,15 @@ export async function GET(request) {
             const allMetricsRes = await fetch('https://a.klaviyo.com/api/metrics/', { headers: kHeaders });
             const allMetrics = await allMetricsRes.json();
             
+            // Log scanned metrics for debugging
+            const allNames = allMetrics.data?.map(m => m.attributes.name).join(", ");
+            debugLog.klaviyo.logs.push(`Scanned: ${allNames?.substring(0, 100)}...`);
+
             const candidate = allMetrics.data?.find(m => {
                 const n = m.attributes.name.toLowerCase();
                 const isSales = (n.includes('order') || n.includes('purchase'));
-                // BLOCK LIST: prevent shipping updates, refunds, etc.
-                const isBad = n.includes('shipment') || n.includes('update') || n.includes('refund') || n.includes('return') || n.includes('cancel') || n.includes('fail') || n.includes('fulfillment') || n.includes('fulfilled') || n.includes('partial') || n.includes('status');
+                // BLOCK LIST: prevent shipping updates, refunds, malomo, etc.
+                const isBad = n.includes('shipment') || n.includes('update') || n.includes('refund') || n.includes('return') || n.includes('cancel') || n.includes('fail') || n.includes('fulfillment') || n.includes('fulfilled') || n.includes('partial') || n.includes('status') || n.includes('malomo') || n.includes('tracking') || n.includes('notification');
                 return isSales && !isBad;
             });
 
