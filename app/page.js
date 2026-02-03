@@ -5,11 +5,55 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend 
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Calendar, X, Loader2, Moon, Sun, Heart
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Calendar, X, Loader2, Moon, Sun, Heart, Terminal
 } from 'lucide-react';
 
-// --- Components ---
+// --- Debug Component ---
+const DebugPanel = ({ debug }) => {
+  if (!debug) return null;
+  return (
+    <div className="mt-12 p-6 bg-gray-900 rounded-xl border border-gray-800 text-left font-mono text-sm overflow-hidden">
+      <div className="flex items-center gap-2 mb-4 text-white">
+        <Terminal className="w-4 h-4" />
+        <h3 className="font-bold uppercase tracking-wider">System Status & Diagnostics</h3>
+      </div>
+      
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-gray-400">
+        <div>
+          <h4 className="text-blue-400 font-bold mb-2">Facebook API Status</h4>
+          <ul className="space-y-1">
+            <li>Keys Detected: <span className={debug.envCheck?.fbToken ? "text-green-400" : "text-red-500"}>{debug.envCheck?.fbToken ? "YES" : "MISSING TOKEN"}</span></li>
+            <li>Ad Account ID: <span className={debug.envCheck?.fbAccount ? "text-green-400" : "text-red-500"}>{debug.envCheck?.fbAccount ? "YES" : "MISSING ID"}</span></li>
+            <li>Connection: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></li>
+            {debug.facebook?.error && (
+              <li className="mt-2 p-2 bg-red-900/20 text-red-300 rounded border border-red-900/50 break-all">
+                Error: {debug.facebook.error}
+              </li>
+            )}
+          </ul>
+        </div>
 
+        <div>
+          <h4 className="text-orange-400 font-bold mb-2">Google Ads API Status</h4>
+          <ul className="space-y-1">
+             <li>Customer ID: <span className={debug.envCheck?.googleCustId ? "text-green-400" : "text-red-500"}>{debug.envCheck?.googleCustId ? "YES" : "MISSING"}</span></li>
+             <li>Dev Token: <span className={debug.envCheck?.googleDevToken ? "text-green-400" : "text-red-500"}>{debug.envCheck?.googleDevToken ? "YES" : "MISSING"}</span></li>
+             <li>OAuth Keys: <span className={(debug.envCheck?.googleRefresh && debug.envCheck?.googleClientId) ? "text-green-400" : "text-red-500"}>{(debug.envCheck?.googleRefresh && debug.envCheck?.googleClientId) ? "YES" : "MISSING"}</span></li>
+             <li>Token Swap: <span className={debug.google?.tokenSwap === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.tokenSwap}</span></li>
+             <li>API Call: <span className={debug.google?.apiCall === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.apiCall}</span></li>
+             {debug.google?.error && (
+              <li className="mt-2 p-2 bg-red-900/20 text-red-300 rounded border border-red-900/50 break-all">
+                Error: {debug.google.error}
+              </li>
+            )}
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- Components ---
 const Card = ({ children, className = "" }) => (
   <div className={`
     p-6 rounded-3xl shadow-sm border transition-all duration-300
@@ -100,13 +144,11 @@ export default function Home() {
   const [currentTime, setCurrentTime] = useState('');
   
   // Data State
-  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [] } });
+  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [] }, debug: null });
   const [loading, setLoading] = useState(true);
 
   // Custom Date Picker State
   const [showCustomPicker, setShowCustomPicker] = useState(false);
-  const [customStart, setCustomStart] = useState('');
-  const [customEnd, setCustomEnd] = useState('');
 
   // Chart Toggles
   const [showRevenue, setShowRevenue] = useState(true);
@@ -168,7 +210,6 @@ export default function Home() {
     const totalSpend = processedData.reduce((acc, curr) => acc + curr.spend, 0);
     const totalRevenue = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
     const totalRoas = totalSpend > 0 ? (totalRevenue / totalSpend).toFixed(2) : 0;
-    // Estimate total conversions based on Google/FB data or fallback
     const totalConversions = processedData.reduce((acc, curr) => acc + (curr.conversions || 0), 0);
     return { totalSpend, totalRevenue, totalRoas, totalConversions };
   }, [processedData]);
@@ -310,6 +351,9 @@ export default function Home() {
                   <CampaignTable platform="google" data={apiData.campaigns.google} />
                 </Card>
               </div>
+              
+              {/* DEBUG PANEL - TEMPORARY */}
+              <DebugPanel debug={apiData.debug} />
             </>
           )}
         </div>
