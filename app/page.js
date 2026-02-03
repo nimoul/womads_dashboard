@@ -49,7 +49,6 @@ const getCompareLabel = (range) => {
 // --- COMPONENTS ---
 const DateRangeChip = ({ start, end, theme }) => {
   if (!start || !end) return null;
-  // Use UTC to format based on the string provided by backend to ensure we display exactly what they sent
   const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return (
     <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
@@ -89,7 +88,6 @@ const LoginScreen = ({ onLogin }) => {
     e.preventDefault();
     setLoading(true);
     setError('');
-    
     try {
       const res = await fetch('/api/login', {
         method: 'POST',
@@ -97,7 +95,6 @@ const LoginScreen = ({ onLogin }) => {
         body: JSON.stringify({ username, password })
       });
       const data = await res.json();
-      
       if (data.success) {
         onLogin(data.token);
       } else {
@@ -121,6 +118,7 @@ const LoginScreen = ({ onLogin }) => {
       <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-pink-200/40 rounded-full blur-[120px] animate-float" style={{animationDelay: '2s'}} />
       <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-sm relative z-10">
         <div className="flex flex-col items-center mb-8">
+          {/* Logo 50% Smaller */}
           <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" />
           <p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p>
         </div>
