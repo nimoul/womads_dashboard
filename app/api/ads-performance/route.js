@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 
+// 1. FORCE DYNAMIC: This ensures Vercel reads your Environment Variables fresh every time
+export const dynamic = 'force-dynamic';
+
 // --- DEBUG LOGGER ---
 const debugLog = {
   facebook: { keysPresent: false, status: 'Not Attempted', error: null },
@@ -20,12 +23,8 @@ async function getGoogleAccessToken() {
   const client_id = process.env.GOOGLE_ADS_CLIENT_ID;
   const client_secret = process.env.GOOGLE_ADS_CLIENT_SECRET;
 
-  debugLog.envCheck.googleRefresh = !!refresh_token;
-  debugLog.envCheck.googleClientId = !!client_id;
-  debugLog.envCheck.googleSecret = !!client_secret;
-
   if (!refresh_token || !client_id || !client_secret) {
-    debugLog.google.error = "Missing OAuth Keys";
+    debugLog.google.error = "Missing OAuth Keys (Refresh Token, Client ID, or Secret)";
     return null;
   }
 
@@ -44,7 +43,7 @@ async function getGoogleAccessToken() {
     
     if (data.error) {
         debugLog.google.tokenSwap = 'Failed';
-        debugLog.google.error = `Token Swap Error: ${data.error}`;
+        debugLog.google.error = `Token Swap Error: ${JSON.stringify(data)}`;
         return null;
     }
 
@@ -57,32 +56,33 @@ async function getGoogleAccessToken() {
   }
 }
 
-// --- FACEBOOK FETCH ---
+// --- FACEBOOK FETCH LOGIC ---
 async function fetchFacebookData(datePreset) {
   const accessToken = process.env.FACEBOOK_ACCESS_TOKEN;
   const adAccountId = process.env.FACEBOOK_AD_ACCOUNT_ID;
   
-  debugLog.facebook.keysPresent = !!(accessToken && adAccountId);
+  // Debugging: Check if keys exist (masked)
+  debugLog.envCheck.fbToken = !!accessToken;
+  debugLog.envCheck.fbAccount = !!adAccountId;
 
   if (!accessToken || !adAccountId) {
-    debugLog.facebook.error = "Missing FB Keys";
+    debugLog.facebook.error = "Missing Env Vars. Please Redeploy Vercel Project.";
     return null;
   }
 
   try {
-    // 1. Trend (Account Level)
-    const trendUrl = `https://graph.facebook.com/v19.0/act_${adAccountId}/insights?level=account&time_increment=1&date_preset=${datePreset}&fields=spend,action_values,actions&access_token=${accessToken}`;
+    // Using v17.0 (Known Stable)
+    const trendUrl = `https://graph.facebook.com/v17.0/act_${adAccountId}/insights?level=account&time_increment=1&date_preset=${datePreset}&fields=spend,action_values,actions&access_token=${accessToken}`;
     const trendRes = await fetch(trendUrl);
     const trendJson = await trendRes.json();
 
     if (trendJson.error) {
         debugLog.facebook.status = 'API Error';
-        debugLog.facebook.error = trendJson.error.message;
+        debugLog.facebook.error = `FB Error: ${trendJson.error.message}`;
         return null;
     }
 
-    // 2. Campaigns
-    const campUrl = `https://graph.facebook.com/v19.0/act_${adAccountId}/insights?level=campaign&date_preset=${datePreset}&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${accessToken}`;
+    const campUrl = `https://graph.facebook.com/v17.0/act_${adAccountId}/insights?level=campaign&date_preset=${datePreset}&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${accessToken}`;
     const campRes = await fetch(campUrl);
     const campJson = await campRes.json();
 
@@ -95,14 +95,14 @@ async function fetchFacebookData(datePreset) {
   }
 }
 
-// --- GOOGLE FETCH ---
+// --- GOOGLE FETCH LOGIC ---
 async function fetchGoogleData(dateRange) {
   let customerId = process.env.GOOGLE_ADS_CUSTOMER_ID; 
   debugLog.envCheck.googleCustId = !!customerId;
 
   if (customerId) {
       // STRICT SANITIZATION: Remove everything except digits
-      customerId = customerId.replace(/\D/g, '');
+      customerId = customerId.toString().replace(/\D/g, '');
   }
 
   const accessToken = await getGoogleAccessToken();
@@ -111,15 +111,15 @@ async function fetchGoogleData(dateRange) {
 
   if (!customerId || !developerToken || !accessToken) return null;
 
-  // Map Dates (Google Query Language)
+  // Map Dates (GAQL)
   let dateCondition = "segments.date DURING LAST_7_DAYS";
   if (dateRange === 'Today') dateCondition = "segments.date DURING TODAY";
   if (dateRange === '14D') dateCondition = "segments.date DURING LAST_14_DAYS";
   if (dateRange === '30D' || dateRange === 'MTD') dateCondition = "segments.date DURING LAST_30_DAYS";
   if (dateRange === '90D') dateCondition = "segments.date DURING LAST_90_DAYS";
-  if (dateRange === 'Lifetime') dateCondition = "segments.date >= '20200101'"; // Approximate lifetime
+  if (dateRange === 'Lifetime') dateCondition = "segments.date >= '20200101'";
 
-  // FIX: Using v17 (Stable) to prevent 404 HTML errors
+  // CHANGED: Using v17 (Stable) to fix the HTML/404 error
   const baseUrl = `https://googleads.googleapis.com/v17/customers/${customerId}/googleAds:search`;
   
   const headers = {
@@ -131,16 +131,16 @@ async function fetchGoogleData(dateRange) {
   try {
     debugLog.google.apiCall = 'Attempting';
     
-    // 1. Trend Query (Added 'metrics.conversions' for Purchase count)
+    // 1. Trend Query
     const trendQuery = `SELECT segments.date, metrics.cost_micros, metrics.conversions_value, metrics.conversions FROM customer WHERE ${dateCondition} ORDER BY segments.date DESC`;
     
     const trendRes = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query: trendQuery }) });
     
-    // Check for HTML response (404/500)
+    // Check Content Type before parsing
     const contentType = trendRes.headers.get("content-type");
     if (contentType && contentType.includes("text/html")) {
         const text = await trendRes.text();
-        throw new Error(`Google API returned HTML (404/500). Check Customer ID: ${customerId}. Response: ${text.substring(0, 100)}...`);
+        throw new Error(`Google API 404/500 HTML. ID: ${customerId}. URL: ${baseUrl}. Resp: ${text.substring(0, 50)}...`);
     }
 
     const trendJson = await trendRes.json();
@@ -169,7 +169,6 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const range = searchParams.get('range') || '7D';
   
-  // FB Preset Map
   let fbPreset = 'last_7d';
   if (range === 'Today') fbPreset = 'today';
   if (range === '14D') fbPreset = 'last_14d';
@@ -192,7 +191,7 @@ export async function GET(request) {
           date: d.date_start,
           spend: Number(d.spend),
           revenue: getActionValue(d.action_values, 'offsite_conversion.fb_pixel_purchase'),
-          conversions: getActionValue(d.actions, 'offsite_conversion.fb_pixel_purchase') // ADDED: Purchase Count
+          conversions: getActionValue(d.actions, 'offsite_conversion.fb_pixel_purchase')
       }));
 
       fbCampaigns = fbData.campaigns.map(c => {
@@ -224,7 +223,7 @@ export async function GET(request) {
               google: { spend: 0, revenue: 0, conversions: 0 },
               totalSpend: item.spend,
               totalRevenue: item.revenue,
-              totalConversions: item.conversions // ADDED
+              totalConversions: item.conversions
           });
       });
   }
@@ -235,7 +234,7 @@ export async function GET(request) {
           date: row.segments.date,
           spend: Number(row.metrics.costMicros) / 1000000,
           revenue: Number(row.metrics.conversionsValue),
-          conversions: Number(row.metrics.conversions) // ADDED: Purchase Count
+          conversions: Number(row.metrics.conversions)
       }));
 
       googleCampaigns = googleData.campaigns.map(row => {
@@ -265,7 +264,7 @@ export async function GET(request) {
               existing.google = { spend: gItem.spend, revenue: gItem.revenue, conversions: gItem.conversions };
               existing.totalSpend += gItem.spend;
               existing.totalRevenue += gItem.revenue;
-              existing.totalConversions += gItem.conversions; // ADDED
+              existing.totalConversions += gItem.conversions;
           } else {
               finalTrend.push({
                   date: gItem.date,
@@ -273,7 +272,7 @@ export async function GET(request) {
                   google: { spend: gItem.spend, revenue: gItem.revenue, conversions: gItem.conversions },
                   totalSpend: gItem.spend,
                   totalRevenue: gItem.revenue,
-                  totalConversions: gItem.conversions // ADDED
+                  totalConversions: gItem.conversions
               });
           }
       });
@@ -286,7 +285,7 @@ export async function GET(request) {
           name: new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
           spend: item.totalSpend,
           revenue: item.totalRevenue,
-          conversions: item.totalConversions, // ADDED
+          conversions: item.totalConversions,
           roas: item.totalSpend ? (item.totalRevenue / item.totalSpend).toFixed(2) : 0,
           facebook: { ...item.facebook, roas: item.facebook.spend ? (item.facebook.revenue/item.facebook.spend).toFixed(2) : 0 },
           google: { ...item.google, roas: item.google.spend ? (item.google.revenue/item.google.spend).toFixed(2) : 0 }
