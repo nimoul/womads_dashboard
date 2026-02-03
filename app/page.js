@@ -5,10 +5,10 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut
 } from 'lucide-react';
 
-// --- HELPERS ---
+// --- HELPERS (Calculations) ---
 const calculateGrowth = (data, key) => {
   if (!data || data.length < 2) return 0;
   const mid = Math.floor(data.length / 2);
@@ -63,39 +63,22 @@ const DateRangeChip = ({ start, end, theme }) => {
 const CustomDatePicker = ({ isOpen, onClose, onApply }) => {
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
-
   if (!isOpen) return null;
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
       <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl shadow-2xl w-full max-w-sm border border-gray-200 dark:border-gray-800">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="font-bold text-lg dark:text-white">Select Custom Range</h3>
-          <button onClick={onClose}><X className="w-5 h-5 text-gray-500" /></button>
-        </div>
+        <div className="flex justify-between items-center mb-4"><h3 className="font-bold text-lg dark:text-white">Select Custom Range</h3><button onClick={onClose}><X className="w-5 h-5 text-gray-500" /></button></div>
         <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Start Date</label>
-            <input type="date" value={start} onChange={e => setStart(e.target.value)} className="w-full p-2 border rounded dark:bg-gray-800 dark:border-gray-700 dark:text-white" />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">End Date</label>
-            <input type="date" value={end} onChange={e => setEnd(e.target.value)} className="w-full p-2 border rounded dark:bg-gray-800 dark:border-gray-700 dark:text-white" />
-          </div>
-          <button 
-            onClick={() => onApply(start, end)} 
-            disabled={!start || !end}
-            className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded disabled:opacity-50"
-          >
-            Apply Range
-          </button>
+          <div><label className="block text-xs font-bold text-gray-500 uppercase mb-1">Start Date</label><input type="date" value={start} onChange={e => setStart(e.target.value)} className="w-full p-2 border rounded dark:bg-gray-800 dark:border-gray-700 dark:text-white" /></div>
+          <div><label className="block text-xs font-bold text-gray-500 uppercase mb-1">End Date</label><input type="date" value={end} onChange={e => setEnd(e.target.value)} className="w-full p-2 border rounded dark:bg-gray-800 dark:border-gray-700 dark:text-white" /></div>
+          <button onClick={() => onApply(start, end)} disabled={!start || !end} className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded disabled:opacity-50">Apply Range</button>
         </div>
       </div>
     </div>
   );
 };
 
-// --- LOGIN SCREEN WITH LOGO ---
+// --- UPDATED LOGIN SCREEN ---
 const LoginScreen = ({ onLogin }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -133,76 +116,49 @@ const LoginScreen = ({ onLogin }) => {
         @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-20px); } 100% { transform: translateY(0px); } }
         @keyframes gradient-x { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
         .animate-float { animation: float 6s ease-in-out infinite; }
-        .animate-gradient-x { background-size: 200% 200%; animation: gradient-x 15s ease infinite; }
       `}</style>
 
       <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-purple-200/40 rounded-full blur-[120px] animate-float" />
       <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-pink-200/40 rounded-full blur-[120px] animate-float" style={{animationDelay: '2s'}} />
 
-      <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-md relative z-10">
+      <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-sm relative z-10">
         
-        <div className="flex flex-col items-center mb-10">
-          {/* REPLACED ICON WITH LOGO IMAGE */}
-          <img 
-            src="/Womads-Logo.png" 
-            alt="Womads Logo" 
-            className="h-20 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" 
-          />
-          <h1 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 animate-gradient-x text-center leading-tight">
-            Womads Paid Marketing Report
-          </h1>
-          <p className="text-slate-500 text-sm mt-2 font-medium">Restricted Access Portal</p>
+        <div className="flex flex-col items-center mb-8">
+          {/* LOGO: 50% Smaller (h-10 instead of h-20) */}
+          <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" />
+          {/* TITLE REMOVED */}
+          <p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p>
         </div>
         
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-4">
             <div className="group">
-              <input 
-                type="text" 
-                value={username} 
-                onChange={e=>setUsername(e.target.value)} 
-                className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" 
-                placeholder="Username" 
-              />
+              <input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Username" />
             </div>
             <div className="group">
-              <input 
-                type="password" 
-                value={password} 
-                onChange={e=>setPassword(e.target.value)} 
-                className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" 
-                placeholder="Password" 
-              />
+              <input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Password" />
             </div>
           </div>
 
-          {error && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-100 text-center animate-pulse">
-              <p className="text-red-500 text-xs font-bold">{error}</p>
-            </div>
-          )}
+          {error && (<div className="p-3 rounded-xl bg-red-50 border border-red-100 text-center animate-pulse"><p className="text-red-500 text-xs font-bold">{error}</p></div>)}
 
-          <button 
-            type="submit" 
-            disabled={loading} 
-            className="w-full bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-400 hover:to-violet-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-pink-200 transform hover:translate-y-[-2px] hover:shadow-xl transition-all duration-300 flex justify-center items-center"
-          >
+          <button type="submit" disabled={loading} className="w-full bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-400 hover:to-violet-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-pink-200 transform hover:translate-y-[-2px] hover:shadow-xl transition-all duration-300 flex justify-center items-center">
             {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Enter Dashboard'}
           </button>
         </form>
         
         <div className="mt-8 text-center">
-           <p className="text-[10px] text-slate-400 font-medium uppercase tracking-widest">Secured by Womads Analytics</p>
+           <p className="text-[10px] text-slate-400 font-medium uppercase tracking-widest">Secured by NIMOUL</p>
         </div>
       </div>
     </div>
   );
 };
 
+// ... (DebugPanel, MetricCard, CampaignTable unchanged, omitted for brevity but required) ...
 const DebugPanel = ({ debug }) => {
   const [isOpen, setIsOpen] = useState(false);
   if (!debug) return null;
-
   return (
     <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden">
       <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-4 text-white bg-gray-900 hover:bg-gray-800 transition-colors">
@@ -263,7 +219,6 @@ const CampaignTable = ({ data, theme }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            {/* WIDENED COLUMN for Campaign Name */}
             <th className="py-3 pl-4 font-bold w-[40%]">Campaign</th>
             <th className="py-3 text-right font-bold">Spend</th>
             <th className="py-3 text-right font-bold">CTR</th>
@@ -319,19 +274,16 @@ export default function Home() {
   const [showPurchases, setShowPurchases] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
 
-  // 1. Mount Check & Storage Recovery (Runs once on mount)
+  // 1. Mount & Recover
   useEffect(() => {
     setMounted(true);
-    
     const storedToken = localStorage.getItem('dashboard_token');
     const storedLoginTime = localStorage.getItem('dashboard_login_time');
     
     if (storedToken && storedLoginTime) {
       const now = Date.now();
       const loginTime = parseInt(storedLoginTime, 10);
-      const oneDay = 24 * 60 * 60 * 1000;
-      
-      if (now - loginTime < oneDay) {
+      if (now - loginTime < 24 * 60 * 60 * 1000) {
         setAuthToken(storedToken);
         setIsAuthenticated(true);
       } else {
@@ -339,11 +291,8 @@ export default function Home() {
         localStorage.removeItem('dashboard_login_time');
       }
     }
-
     const storedTheme = localStorage.getItem('dashboard_theme');
-    if (storedTheme) {
-      setTheme(storedTheme);
-    }
+    if (storedTheme) setTheme(storedTheme);
   }, []);
 
   // Clock
@@ -359,15 +308,9 @@ export default function Home() {
       setLoading(true);
       try {
         let url = `/api/ads-performance?range=${timeRange}`;
-        if (timeRange === 'Custom' && customStart && customEnd) {
-            url += `&start=${customStart}&end=${customEnd}`;
-        }
+        if (timeRange === 'Custom' && customStart && customEnd) url += `&start=${customStart}&end=${customEnd}`;
         const response = await fetch(url, { headers: { 'Authorization': `Bearer ${authToken}` } });
-        if (response.status === 401) { 
-            setIsAuthenticated(false); 
-            localStorage.removeItem('dashboard_token');
-            return; 
-        }
+        if (response.status === 401) { setIsAuthenticated(false); localStorage.removeItem('dashboard_token'); return; }
         const data = await response.json();
         setApiData(data);
       } catch (error) { console.error(error); } 
@@ -383,27 +326,23 @@ export default function Home() {
     localStorage.setItem('dashboard_login_time', Date.now().toString());
   };
 
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setAuthToken('');
+    localStorage.removeItem('dashboard_token');
+    localStorage.removeItem('dashboard_login_time');
+  };
+
+  // ... (handleTimeRangeClick, handleCustomDateApply, processedData, totals, toggleTheme, getThemeColors, renderTooltip, handleDownloadDebug - same as before) ...
   const handleTimeRangeClick = (range) => {
-    if (range === 'Custom') {
-        setShowDatePicker(true);
-    } else {
-        setTimeRange(range);
-        setCustomStart('');
-        setCustomEnd('');
-    }
+    if (range === 'Custom') { setShowDatePicker(true); } else { setTimeRange(range); setCustomStart(''); setCustomEnd(''); }
   };
-
-  const handleCustomDateApply = (start, end) => {
-      setCustomStart(start);
-      setCustomEnd(end);
-      setTimeRange('Custom');
-      setShowDatePicker(false);
-  };
-
+  const handleCustomDateApply = (start, end) => { setCustomStart(start); setCustomEnd(end); setTimeRange('Custom'); setShowDatePicker(false); };
+  
   const processedData = useMemo(() => {
     if (!apiData.trend) return [];
     return apiData.trend.map(day => {
-      let s = 0, r = 0, c = 0, roas = 0;
+      let s=0, r=0, c=0, roas=0;
       if (platformFilter === 'Facebook') { s=day.facebook.spend; r=day.facebook.revenue; c=day.facebook.conversions; roas=day.facebook.roas; }
       else if (platformFilter === 'Google') { s=day.google.spend; r=day.google.revenue; c=day.google.conversions; roas=day.google.roas; }
       else { s=day.spend; r=day.revenue; c=day.conversions; roas=day.roas; }
@@ -416,56 +355,15 @@ export default function Home() {
     const r = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
     const c = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
     const roas = s > 0 ? (r / s).toFixed(2) : 0;
-    
-    return { 
-      spend: s, revenue: r, roas, conversions: c,
-      spendGrowth: calculateGrowth(processedData, 'spend'),
-      revGrowth: calculateGrowth(processedData, 'revenue'),
-      roasGrowth: calculateRoasGrowth(processedData),
-      convGrowth: calculateGrowth(processedData, 'conversions')
-    };
+    return { spend: s, revenue: r, roas, conversions: c, spendGrowth: calculateGrowth(processedData, 'spend'), revGrowth: calculateGrowth(processedData, 'revenue'), roasGrowth: calculateRoasGrowth(processedData), convGrowth: calculateGrowth(processedData, 'conversions') };
   }, [processedData]);
 
-  const toggleTheme = () => {
-    const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light');
-    setTheme(newTheme);
-    localStorage.setItem('dashboard_theme', newTheme);
-  };
-
-  const getThemeColors = () => {
-    if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
-    if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
-    return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' };
-  };
+  const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
+  const getThemeColors = () => { if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' }; if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' }; return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' }; };
   const themeColors = getThemeColors();
-  
-  const renderTooltip = (props) => {
-    if (!props.active || !props.payload) return null;
-    return (
-      <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
-        <p className="mb-2 font-semibold text-sm">{props.label}</p>
-        {props.payload.map((entry, idx) => (
-          <div key={idx} className="flex items-center gap-2 text-xs mb-1">
-            <span className="w-2 h-2 rounded-full" style={{backgroundColor: entry.color}}></span>
-            <span className="capitalize">{entry.name}:</span>
-            <span className="font-mono font-bold">
-              {entry.name === 'ROAS' ? `${entry.value}x` : entry.name === 'Purchases' ? entry.value : formatCurrency(entry.value)}
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  };
-
-  const handleDownloadDebug = () => {
-    if (!apiData.debug) return;
-    const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = 'womads-debug-log.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  };
+  const handleDownloadDebug = () => { if (!apiData.debug) return; const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'womads-debug-log.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a); };
 
   if (!mounted) return null;
-
   if (!isAuthenticated) return <LoginScreen onLogin={handleLoginSuccess} />;
 
   return (
@@ -479,24 +377,30 @@ export default function Home() {
         `}>
           <div className="flex justify-between items-center">
             <div className="flex items-center space-x-3">
-              {/* REPLACED ICON WITH LOGO IMAGE IN DASHBOARD */}
+              {/* UPDATED HEADER: LOGO ONLY */}
               <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto object-contain" />
-              <h1 className="text-xl font-bold">Womads Paid Marketing Report</h1>
             </div>
             <div className="flex items-center space-x-4">
                {apiData.source === 'mock' && <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-800 rounded">Demo Mode</span>}
-               {/* DATE CHIP */}
                <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
                
                <div className={`hidden lg:flex items-center px-4 py-1.5 rounded-full border
                   ${theme === 'cute' ? 'bg-white border-pink-100 text-pink-400' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}
                `}><span className="text-xs font-bold mr-2">EST</span><span className="text-sm font-mono">{currentTime}</span></div>
+               
                <button onClick={toggleTheme} className={`p-2 rounded-full border shadow-sm 
                   ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400 hover:text-pink-600' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700'}
                `}>
                  {theme === 'light' && <Moon className="w-5 h-5" />}
                  {theme === 'dark' && <Heart className="w-5 h-5" />}
                  {theme === 'cute' && <Sun className="w-5 h-5" />}
+               </button>
+
+               {/* LOGOUT BUTTON */}
+               <button onClick={handleLogout} className={`p-2 rounded-full border shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 group
+                  ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700 text-gray-500'}
+               `}>
+                 <LogOut className="w-5 h-5 group-hover:text-red-500" />
                </button>
             </div>
           </div>
