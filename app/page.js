@@ -5,10 +5,10 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin
 } from 'lucide-react';
 
-// --- HELPERS -_--
+// --- HELPERS ---
 const calculateGrowth = (data, key) => {
   if (!data || data.length < 2) return 0;
   const mid = Math.floor(data.length / 2);
@@ -118,7 +118,6 @@ const LoginScreen = ({ onLogin }) => {
       <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-pink-200/40 rounded-full blur-[120px] animate-float" style={{animationDelay: '2s'}} />
       <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-sm relative z-10">
         <div className="flex flex-col items-center mb-8">
-          {/* Logo 50% Smaller */}
           <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" />
           <p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p>
         </div>
@@ -149,9 +148,10 @@ const DebugPanel = ({ debug }) => {
       </button>
       {isOpen && (
         <div className="p-6 border-t border-gray-800 break-all whitespace-pre-wrap">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 text-gray-400">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-10 text-gray-400">
             <div><h4 className="text-blue-400 font-bold mb-3 uppercase text-xs">Facebook</h4><p>Status: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></p></div>
             <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
+            <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
           </div>
         </div>
       )}
@@ -237,7 +237,6 @@ const CampaignTable = ({ data, theme }) => {
 
 const CustomChartTooltip = ({ active, payload, label, theme }) => {
   if (!active || !payload) return null;
-  const formatNumber = (val) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val);
   const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
   
   return (
@@ -261,15 +260,16 @@ export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
   
-  const [theme, setTheme] = useState('cute');
+  // DEFAULTS SET HERE
+  const [theme, setTheme] = useState('cute'); // Default to Cute
   const [timeRange, setTimeRange] = useState('7D');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  const [platformFilter, setPlatformFilter] = useState('Facebook');
+  const [platformFilter, setPlatformFilter] = useState('Facebook'); // Default to Facebook
   const [chartType, setChartType] = useState('bar'); 
-  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [] }, debug: null, dateRange: {} });
+  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [] }, debug: null, dateRange: {} });
   const [loading, setLoading] = useState(false);
   
   const [showRevenue, setShowRevenue] = useState(true);
@@ -325,6 +325,7 @@ export default function Home() {
       let s=0, r=0, c=0, roas=0;
       if (platformFilter === 'Facebook') { s=day.facebook.spend; r=day.facebook.revenue; c=day.facebook.conversions; roas=day.facebook.roas; }
       else if (platformFilter === 'Google') { s=day.google.spend; r=day.google.revenue; c=day.google.conversions; roas=day.google.roas; }
+      else if (platformFilter === 'Pinterest') { s=day.pinterest.spend; r=day.pinterest.revenue; c=day.pinterest.conversions; roas=day.pinterest.roas; }
       else { s=day.spend; r=day.revenue; c=day.conversions; roas=day.roas; }
       return { name: day.name, spend: s, revenue: r, conversions: c, roas };
     });
@@ -339,7 +340,12 @@ export default function Home() {
   }, [processedData]);
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
-  const getThemeColors = () => { if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' }; if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' }; return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' }; };
+  
+  const getThemeColors = () => {
+    if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
+    if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
+    return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' };
+  };
   const themeColors = getThemeColors();
   const handleDownloadDebug = () => { if (!apiData.debug) return; const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'womads-debug-log.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a); };
 
@@ -389,7 +395,7 @@ export default function Home() {
                 <div className={`p-1 rounded-lg border shadow-sm flex
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
-                   {['All', 'Facebook', 'Google'].map(p => (
+                   {['All', 'Facebook', 'Google', 'Pinterest'].map(p => (
                      <button key={p} onClick={() => setPlatformFilter(p)} className={`px-4 py-1.5 text-sm font-medium rounded-md 
                         ${platformFilter === p 
                            ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-gray-900 text-white') 
@@ -479,6 +485,10 @@ export default function Home() {
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Search className={`w-5 h-5 ${theme === 'cute' ? 'text-orange-500' : 'text-orange-600'}`} /><h3 className="font-bold">Google Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.google} theme={theme} />
+                 </div>
+                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                    <div className="flex items-center space-x-2 mb-6"><Pin className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-red-600'}`} /><h3 className="font-bold">Pinterest Ads</h3></div>
+                    <CampaignTable data={apiData.campaigns.pinterest} theme={theme} />
                  </div>
               </div>
 
