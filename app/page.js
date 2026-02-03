@@ -200,17 +200,39 @@ export default function Home() {
   const processedData = useMemo(() => {
     if (!apiData.trend) return [];
     return apiData.trend.map(day => {
-      if (platformFilter === 'Facebook') return { name: day.name, spend: day.facebook.spend, revenue: day.facebook.revenue, roas: day.facebook.roas };
-      if (platformFilter === 'Google') return { name: day.name, spend: day.google.spend, revenue: day.google.revenue, roas: day.google.roas };
-      return { name: day.name, spend: day.spend, revenue: day.revenue, roas: day.roas };
+      // Calculate fields dynamically based on platform
+      let spend = 0, revenue = 0, conversions = 0;
+      let roas = 0;
+
+      if (platformFilter === 'Facebook') {
+        spend = day.facebook.spend;
+        revenue = day.facebook.revenue;
+        conversions = day.facebook.conversions;
+        roas = day.facebook.roas;
+      } else if (platformFilter === 'Google') {
+        spend = day.google.spend;
+        revenue = day.google.revenue;
+        conversions = day.google.conversions;
+        roas = day.google.roas;
+      } else {
+        // All Channels
+        spend = day.spend;
+        revenue = day.revenue;
+        conversions = day.conversions;
+        roas = day.roas;
+      }
+
+      return { name: day.name, spend, revenue, conversions, roas };
     });
   }, [apiData, platformFilter]);
 
   const totals = useMemo(() => {
+    // Recalculate Totals from the processed (filtered) data
     const totalSpend = processedData.reduce((acc, curr) => acc + curr.spend, 0);
     const totalRevenue = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
+    const totalConversions = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
     const totalRoas = totalSpend > 0 ? (totalRevenue / totalSpend).toFixed(2) : 0;
-    const totalConversions = processedData.reduce((acc, curr) => acc + (curr.conversions || 0), 0);
+    
     return { totalSpend, totalRevenue, totalRoas, totalConversions };
   }, [processedData]);
 
@@ -352,7 +374,7 @@ export default function Home() {
                 </Card>
               </div>
               
-              {/* DEBUG PANEL - TEMPORARY */}
+              {/* DEBUG PANEL */}
               <DebugPanel debug={apiData.debug} />
             </>
           )}
