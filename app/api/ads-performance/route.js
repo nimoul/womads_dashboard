@@ -184,7 +184,6 @@ export async function GET(request) {
   let source = (fbData || googleData) ? 'real' : 'mock';
 
   if (!fbData && !googleData) {
-     // If everything fails, return empty structure (not mock) to show debug
      source = 'error';
   } else {
      // Process Facebook
