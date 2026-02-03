@@ -1,7 +1,7 @@
-import { NextResponse } from 'next/server';
-
-// 1. FORCE DYNAMIC: This ensures Vercel reads your Environment Variables fresh every time
+// 1. FORCE DYNAMIC - MUST BE AT THE VERY TOP
 export const dynamic = 'force-dynamic';
+
+import { NextResponse } from 'next/server';
 
 // --- DEBUG LOGGER ---
 const debugLog = {
@@ -22,6 +22,8 @@ async function getGoogleAccessToken() {
   const refresh_token = process.env.GOOGLE_ADS_REFRESH_TOKEN;
   const client_id = process.env.GOOGLE_ADS_CLIENT_ID;
   const client_secret = process.env.GOOGLE_ADS_CLIENT_SECRET;
+
+  debugLog.envCheck.googleRefresh = !!refresh_token;
 
   if (!refresh_token || !client_id || !client_secret) {
     debugLog.google.error = "Missing OAuth Keys (Refresh Token, Client ID, or Secret)";
@@ -56,22 +58,20 @@ async function getGoogleAccessToken() {
   }
 }
 
-// --- FACEBOOK FETCH LOGIC ---
+// --- FACEBOOK FETCH ---
 async function fetchFacebookData(datePreset) {
   const accessToken = process.env.FACEBOOK_ACCESS_TOKEN;
   const adAccountId = process.env.FACEBOOK_AD_ACCOUNT_ID;
   
-  // Debugging: Check if keys exist (masked)
   debugLog.envCheck.fbToken = !!accessToken;
   debugLog.envCheck.fbAccount = !!adAccountId;
 
   if (!accessToken || !adAccountId) {
-    debugLog.facebook.error = "Missing Env Vars. Please Redeploy Vercel Project.";
+    debugLog.facebook.error = "Missing Env Vars (FB Token or Account ID)";
     return null;
   }
 
   try {
-    // Using v17.0 (Known Stable)
     const trendUrl = `https://graph.facebook.com/v17.0/act_${adAccountId}/insights?level=account&time_increment=1&date_preset=${datePreset}&fields=spend,action_values,actions&access_token=${accessToken}`;
     const trendRes = await fetch(trendUrl);
     const trendJson = await trendRes.json();
@@ -95,23 +95,22 @@ async function fetchFacebookData(datePreset) {
   }
 }
 
-// --- GOOGLE FETCH LOGIC ---
+// --- GOOGLE FETCH ---
 async function fetchGoogleData(dateRange) {
   let customerId = process.env.GOOGLE_ADS_CUSTOMER_ID; 
-  debugLog.envCheck.googleCustId = !!customerId;
+  let managerId = process.env.GOOGLE_ADS_MANAGER_ID; // NEW: Manager ID Bridge
 
-  if (customerId) {
-      // STRICT SANITIZATION: Remove everything except digits
-      customerId = customerId.toString().replace(/\D/g, '');
-  }
+  debugLog.envCheck.googleCustId = !!customerId;
+  debugLog.envCheck.googleManagerId = !!managerId;
+
+  if (customerId) customerId = customerId.toString().replace(/\D/g, '');
+  if (managerId) managerId = managerId.toString().replace(/\D/g, '');
 
   const accessToken = await getGoogleAccessToken();
   const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
-  debugLog.envCheck.googleDevToken = !!developerToken;
 
   if (!customerId || !developerToken || !accessToken) return null;
 
-  // Map Dates (GAQL)
   let dateCondition = "segments.date DURING LAST_7_DAYS";
   if (dateRange === 'Today') dateCondition = "segments.date DURING TODAY";
   if (dateRange === '14D') dateCondition = "segments.date DURING LAST_14_DAYS";
@@ -119,7 +118,7 @@ async function fetchGoogleData(dateRange) {
   if (dateRange === '90D') dateCondition = "segments.date DURING LAST_90_DAYS";
   if (dateRange === 'Lifetime') dateCondition = "segments.date >= '20200101'";
 
-  // CHANGED: Using v17 (Stable) to fix the HTML/404 error
+  // Using v17 (Stable)
   const baseUrl = `https://googleads.googleapis.com/v17/customers/${customerId}/googleAds:search`;
   
   const headers = {
@@ -127,6 +126,11 @@ async function fetchGoogleData(dateRange) {
     'developer-token': developerToken,
     'Content-Type': 'application/json',
   };
+
+  // CRITICAL FIX: Add login-customer-id if manager ID is present
+  if (managerId) {
+    headers['login-customer-id'] = managerId;
+  }
 
   try {
     debugLog.google.apiCall = 'Attempting';
@@ -136,11 +140,11 @@ async function fetchGoogleData(dateRange) {
     
     const trendRes = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query: trendQuery }) });
     
-    // Check Content Type before parsing
+    // Check for HTML/404
     const contentType = trendRes.headers.get("content-type");
     if (contentType && contentType.includes("text/html")) {
         const text = await trendRes.text();
-        throw new Error(`Google API 404/500 HTML. ID: ${customerId}. URL: ${baseUrl}. Resp: ${text.substring(0, 50)}...`);
+        throw new Error(`Google API 404/500 HTML. Target: ${customerId}. Manager: ${managerId || 'None'}. Response: ${text.substring(0, 200)}...`);
     }
 
     const trendJson = await trendRes.json();
@@ -278,7 +282,6 @@ export async function GET(request) {
       });
   }
   
-  // 3. FORMATTING
   const formattedTrend = finalTrend
       .sort((a, b) => new Date(a.date) - new Date(b.date))
       .map(item => ({
