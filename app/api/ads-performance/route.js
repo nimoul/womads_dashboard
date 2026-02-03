@@ -10,58 +10,66 @@ const getActionValue = (actions, actionType) => {
   return action ? Number(action.value) : 0;
 };
 
-// --- DATE CALCULATOR (Matches Facebook Logic) ---
+// --- PACIFIC TIME DATE CALCULATOR ---
 const getDateRange = (range, customStart, customEnd) => {
-  const today = new Date();
-  const formatDate = (date) => date.toISOString().split('T')[0];
-  
-  let start = new Date(today);
-  let end = new Date(today);
-
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
   }
 
-  // LOGIC: Facebook "Last 7 Days" excludes today.
-  // Example: If Today is Feb 3, 7D = Jan 27 to Feb 2.
+  // 1. Get "Today" in Pacific Time (Los Angeles)
+  // This handles the discrepancy where it might be tomorrow in UTC/EST but still today in PST
+  const pacificString = new Date().toLocaleDateString("en-CA", { 
+    timeZone: "America/Los_Angeles" // Format: YYYY-MM-DD
+  });
+  
+  // Create an anchor date at 00:00:00 based on the Pacific date string
+  // (We use this for arithmetic to avoid hour/minute math errors)
+  const anchor = new Date(pacificString);
+  const formatDate = (date) => date.toISOString().split('T')[0];
+
+  let start = new Date(anchor);
+  let end = new Date(anchor);
+
   switch (range) {
     case 'Today':
-      // Keep start/end as Today
+      // Start/End are Pacific Today
       break;
     case 'Yesterday':
-      start.setDate(today.getDate() - 1);
-      end.setDate(today.getDate() - 1);
+      start.setDate(anchor.getDate() - 1);
+      end.setDate(anchor.getDate() - 1);
       break;
     case '7D':
-      end.setDate(today.getDate() - 1); // End Yesterday
-      start.setDate(today.getDate() - 7); // Start 7 days ago
+      // Facebook "Last 7 Days" usually means "Last 7 COMPLETED days" (Yesterday back 7 days)
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 7);
       break;
     case '14D':
-      end.setDate(today.getDate() - 1);
-      start.setDate(today.getDate() - 14);
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 14);
       break;
     case '30D':
-      end.setDate(today.getDate() - 1);
-      start.setDate(today.getDate() - 30);
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 30);
       break;
     case '90D':
-      end.setDate(today.getDate() - 1);
-      start.setDate(today.getDate() - 90);
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 90);
       break;
     case 'MTD':
-      start = new Date(today.getFullYear(), today.getMonth(), 1);
-      // End is Today for MTD (Current Month)
+      // Start of current Pacific Month
+      start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+      // End is Today (to capture live data)
       break;
     case 'YTD':
-      start = new Date(today.getFullYear(), 0, 1);
+      start = new Date(anchor.getFullYear(), 0, 1);
       break;
     case 'Lifetime':
       start = new Date('2020-01-01');
       break;
     default: 
-      // Default 7D
-      end.setDate(today.getDate() - 1);
-      start.setDate(today.getDate() - 7);
+      // Default 7D behavior
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 7);
   }
 
   return { start: formatDate(start), end: formatDate(end) };
@@ -76,9 +84,9 @@ export async function GET(request) {
   const customStart = searchParams.get('start');
   const customEnd = searchParams.get('end');
 
-  // CALCULATE EXACT DATES
+  // CALCULATE DATES (PACIFIC TIME)
   const { start: startDate, end: endDate } = getDateRange(range, customStart, customEnd);
-  debugLog.dateRange = { start: startDate, end: endDate };
+  debugLog.dateRange = { start: startDate, end: endDate, timezone: 'America/Los_Angeles' };
 
   // ENV VARS
   const fbToken = process.env.FACEBOOK_ACCESS_TOKEN?.trim();
@@ -135,7 +143,7 @@ export async function GET(request) {
     (async () => {
       if (!googleAccessToken || !gCustId) return null;
       try {
-        // USING v19 TO FIX 404
+        // USING v19
         const baseUrl = `https://googleads.googleapis.com/v19/customers/${gCustId}/googleAds:search`;
         const headers = { 'Authorization': `Bearer ${googleAccessToken}`, 'developer-token': gDevToken, 'Content-Type': 'application/json' };
         if (gManagerId) headers['login-customer-id'] = gManagerId;
@@ -145,7 +153,6 @@ export async function GET(request) {
         const query = `SELECT segments.date, metrics.cost_micros, metrics.conversions_value, metrics.conversions FROM customer WHERE ${dateQuery} ORDER BY segments.date DESC`;
         const res = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query }) });
         
-        // HTML Check
         const cType = res.headers.get("content-type");
         if(cType && cType.includes("html")) {
             debugLog.google.status = "HTML Error (Check v19 compatibility)";
