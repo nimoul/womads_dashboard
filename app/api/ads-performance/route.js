@@ -1,4 +1,4 @@
-// 1. FORCE DYNAMIC IS MANDATORY
+// 1. FORCE DYNAMIC - MANDATORY FOR VERCEL
 export const dynamic = 'force-dynamic';
 
 import { NextResponse } from 'next/server';
@@ -15,24 +15,23 @@ export async function GET(request) {
   const debugLog = {
     timestamp: new Date().toISOString(),
     facebook: { status: 'Not Attempted', logs: [] },
-    google: { status: 'Not Attempted', logs: [] },
+    google: { status: 'Not Attempted', logs: [], url: '' },
     env: {}
   };
 
   const { searchParams } = new URL(request.url);
   const range = searchParams.get('range') || '7D';
 
-  // 1. CHECK ENV VARS
-  const fbToken = process.env.FACEBOOK_ACCESS_TOKEN;
-  const fbId = process.env.FACEBOOK_AD_ACCOUNT_ID;
+  // 1. READ ENV VARS
+  const fbToken = process.env.FACEBOOK_ACCESS_TOKEN?.trim();
+  const fbId = process.env.FACEBOOK_AD_ACCOUNT_ID?.trim();
   
-  // Google Keys - Trim whitespace to be safe
   const gRefresh = process.env.GOOGLE_ADS_REFRESH_TOKEN?.trim();
   const gClientId = process.env.GOOGLE_ADS_CLIENT_ID?.trim();
   const gSecret = process.env.GOOGLE_ADS_CLIENT_SECRET?.trim();
   const gDevToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-  let gCustId = process.env.GOOGLE_ADS_CUSTOMER_ID?.toString().replace(/\D/g, ''); // Remove dashes
-  let gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, ''); // Remove dashes
+  let gCustId = process.env.GOOGLE_ADS_CUSTOMER_ID?.toString().replace(/\D/g, ''); 
+  let gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, ''); 
 
   debugLog.env = {
     hasFbToken: !!fbToken,
@@ -62,28 +61,30 @@ export async function GET(request) {
       const tokenData = await tokenRes.json();
       if (tokenData.access_token) {
         googleAccessToken = tokenData.access_token;
-        debugLog.google.logs.push("OAuth Token Swap Success");
+        debugLog.google.logs.push("OAuth Success");
       } else {
-        debugLog.google.logs.push(`OAuth Failed: ${JSON.stringify(tokenData)}`);
+        debugLog.google.logs.push(`OAuth Fail: ${JSON.stringify(tokenData)}`);
       }
     } catch (e) {
       debugLog.google.logs.push(`OAuth Net Error: ${e.message}`);
     }
   }
 
-  // --- DATA FETCHING ---
+  // --- PARALLEL FETCH ---
   const [fbData, googleData] = await Promise.all([
-    // FACEBOOK
+    
+    // 1. FACEBOOK FETCH
     (async () => {
       if (!fbToken || !fbId) return null;
       try {
         let datePreset = 'last_7d';
         if (range === 'Today') datePreset = 'today';
         if (range === '14D') datePreset = 'last_14d';
-        if (range === '30D') datePreset = 'last_30d';
+        if (range === '30D' || range === 'MTD') datePreset = 'last_30d';
         if (range === '90D') datePreset = 'last_90d';
         if (range === 'Lifetime') datePreset = 'maximum';
 
+        // Using v19.0
         const url = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=account&time_increment=1&date_preset=${datePreset}&fields=spend,action_values,actions&access_token=${fbToken}`;
         const res = await fetch(url);
         const json = await res.json();
@@ -94,7 +95,6 @@ export async function GET(request) {
           return null;
         }
         
-        // Campaigns
         const campUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&date_preset=${datePreset}&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
         const campRes = await fetch(campUrl);
         const campJson = await campRes.json();
@@ -108,17 +108,17 @@ export async function GET(request) {
       }
     })(),
 
-    // GOOGLE
+    // 2. GOOGLE FETCH
     (async () => {
       if (!googleAccessToken || !gCustId || !gDevToken) {
-        debugLog.google.logs.push("Skipping: Missing Token, Cust ID or Dev Token");
+        debugLog.google.logs.push("Skipping: Missing Auth Data");
         return null;
       }
 
       try {
-        // v17 is the current LTS. 
-        const baseUrl = `https://googleads.googleapis.com/v17/customers/${gCustId}/googleAds:search`;
-        debugLog.google.targetUrl = baseUrl; // Log the exact URL for debugging
+        // UPDATE: Using v19 to fix the 404 error
+        const baseUrl = `https://googleads.googleapis.com/v19/customers/${gCustId}/googleAds:search`;
+        debugLog.google.url = baseUrl;
 
         const headers = {
           'Authorization': `Bearer ${googleAccessToken}`,
@@ -126,17 +126,16 @@ export async function GET(request) {
           'Content-Type': 'application/json'
         };
         
-        // Add Manager ID header if it exists
         if (gManagerId) {
           headers['login-customer-id'] = gManagerId;
-          debugLog.google.logs.push(`Using Manager ID: ${gManagerId}`);
         }
 
         let dateQuery = "segments.date DURING LAST_7_DAYS";
         if (range === 'Today') dateQuery = "segments.date DURING TODAY";
         if (range === '14D') dateQuery = "segments.date DURING LAST_14_DAYS";
-        if (range === '30D') dateQuery = "segments.date DURING LAST_30_DAYS";
+        if (range === '30D' || range === 'MTD') dateQuery = "segments.date DURING LAST_30_DAYS";
         if (range === '90D') dateQuery = "segments.date DURING LAST_90_DAYS";
+        if (range === 'Lifetime') dateQuery = "segments.date >= '20200101'";
 
         const query = `SELECT segments.date, metrics.cost_micros, metrics.conversions_value, metrics.conversions FROM customer WHERE ${dateQuery} ORDER BY segments.date DESC`;
         
@@ -151,7 +150,7 @@ export async function GET(request) {
         if (contentType && contentType.includes("html")) {
            const text = await res.text();
            debugLog.google.status = `HTML Error (${res.status})`;
-           debugLog.google.logs.push(`Server returned HTML. Check permissions or ID. Preview: ${text.substring(0, 200)}`);
+           debugLog.google.logs.push(`API v19 endpoint returned HTML. Response: ${text.substring(0, 150)}`);
            return null;
         }
 
@@ -163,7 +162,6 @@ export async function GET(request) {
           return null;
         }
 
-        // Campaigns
         const campQuery = `SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions, metrics.conversions_value FROM campaign WHERE ${dateQuery} AND campaign.status = 'ENABLED'`;
         const campRes = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query: campQuery }) });
         const campJson = await campRes.json();
@@ -185,19 +183,9 @@ export async function GET(request) {
   let googleCampaigns = [];
   let source = (fbData || googleData) ? 'real' : 'mock';
 
-  // If both failed, generate mock data to keep UI alive (with warning)
   if (!fbData && !googleData) {
-     // Generate fallback data
-     const today = new Date();
-     for(let i=7; i>=0; i--) {
-        const d = new Date(today); d.setDate(d.getDate()-i);
-        finalTrend.push({
-            name: d.toLocaleDateString('en-US', {month:'short', day:'numeric'}),
-            spend: 0, revenue: 0, conversions: 0, roas: 0,
-            facebook: {spend:0, revenue:0, roas:0},
-            google: {spend:0, revenue:0, roas:0}
-        });
-     }
+     // If everything fails, return empty structure (not mock) to show debug
+     source = 'error';
   } else {
      // Process Facebook
      if (fbData) {
