@@ -14,7 +14,7 @@ const calculateGrowth = (data, key) => {
   const mid = Math.floor(data.length / 2);
   const prev = data.slice(0, mid).reduce((sum, item) => sum + (item[key] || 0), 0);
   const curr = data.slice(mid).reduce((sum, item) => sum + (item[key] || 0), 0);
-  if (prev === 0) return curr > 0 ? 100 : 0; // Fix NaN if previous was 0
+  if (prev === 0) return curr > 0 ? 100 : 0;
   return (((curr - prev) / prev) * 100).toFixed(1);
 };
 
@@ -46,7 +46,7 @@ const CampaignTable = ({ data }) => {
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left border-collapse min-w-[800px]">
+      <table className="w-full text-left border-collapse min-w-[1000px]">
         <thead>
           <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
             <th className="py-3 pl-4 text-xs font-bold text-gray-500 uppercase min-w-[200px]">Campaign</th>
@@ -63,7 +63,7 @@ const CampaignTable = ({ data }) => {
         <tbody className="text-sm text-gray-700 dark:text-gray-300">
           {data.map((row) => (
             <tr key={row.id} className="border-b border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50">
-              <td className="py-4 pl-4 font-medium"><div className="truncate max-w-[180px]">{row.name}</div></td>
+              <td className="py-4 pl-4 font-medium"><div className="truncate max-w-[200px]" title={row.name}>{row.name}</div></td>
               <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
               <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
               <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>
@@ -141,7 +141,6 @@ export default function Home() {
 
   const toggleTheme = () => setTheme(theme === 'light' ? 'dark' : 'light');
   
-  // Download Debug Log
   const handleDownloadDebug = () => {
     if (!apiData.debug) return;
     const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' });
@@ -196,7 +195,7 @@ export default function Home() {
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-                <MetricCard title="Total Spend" value={formatCurrency(totals.spend)} change={totals.spendGrowth} isPositive={totals.spendGrowth > 0} icon={DollarSign} subValue="Ad Spend" />
+                <MetricCard title="Total Spend" value={formatCurrency(totals.spend)} change={totals.spendGrowth} isPositive={true} icon={DollarSign} subValue="Ad Spend" />
                 <MetricCard title="Total Revenue" value={formatCurrency(totals.revenue)} change={totals.revGrowth} isPositive={totals.revGrowth > 0} icon={CreditCard} subValue="Revenue" />
                 <MetricCard title="Global ROAS" value={`${totals.roas}x`} change={totals.roasGrowth} isPositive={totals.roasGrowth > 0} icon={Target} subValue="ROAS" />
                 <MetricCard title="Conversions" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" />
@@ -253,7 +252,7 @@ export default function Home() {
                     </div>
                     <div>
                        <p>Google Status: <span className={apiData.debug?.google.status === 'Success' ? 'text-green-400' : 'text-red-500'}>{apiData.debug?.google.status}</span></p>
-                       {apiData.debug?.google.targetUrl && <p className="mt-1 text-gray-600 truncate">URL: {apiData.debug.google.targetUrl}</p>}
+                       {apiData.debug?.google.logs?.length > 0 && <p className="mt-1 text-gray-600 truncate">{apiData.debug.google.logs[apiData.debug.google.logs.length-1]}</p>}
                     </div>
                  </div>
               </div>
