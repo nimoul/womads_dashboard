@@ -8,7 +8,7 @@ import {
   ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut
 } from 'lucide-react';
 
-// --- HELPERS ---
+// --- HELPERS -_--
 const calculateGrowth = (data, key) => {
   if (!data || data.length < 2) return 0;
   const mid = Math.floor(data.length / 2);
