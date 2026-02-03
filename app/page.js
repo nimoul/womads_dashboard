@@ -8,7 +8,7 @@ import {
   ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut
 } from 'lucide-react';
 
-// --- HELPERS (Calculations) ---
+// --- HELPERS ---
 const calculateGrowth = (data, key) => {
   if (!data || data.length < 2) return 0;
   const mid = Math.floor(data.length / 2);
@@ -78,7 +78,6 @@ const CustomDatePicker = ({ isOpen, onClose, onApply }) => {
   );
 };
 
-// --- UPDATED LOGIN SCREEN ---
 const LoginScreen = ({ onLogin }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -89,7 +88,6 @@ const LoginScreen = ({ onLogin }) => {
     e.preventDefault();
     setLoading(true);
     setError('');
-    
     try {
       const res = await fetch('/api/login', {
         method: 'POST',
@@ -97,7 +95,6 @@ const LoginScreen = ({ onLogin }) => {
         body: JSON.stringify({ username, password })
       });
       const data = await res.json();
-      
       if (data.success) {
         onLogin(data.token);
       } else {
@@ -117,45 +114,29 @@ const LoginScreen = ({ onLogin }) => {
         @keyframes gradient-x { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
         .animate-float { animation: float 6s ease-in-out infinite; }
       `}</style>
-
       <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-purple-200/40 rounded-full blur-[120px] animate-float" />
       <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-pink-200/40 rounded-full blur-[120px] animate-float" style={{animationDelay: '2s'}} />
-
       <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-sm relative z-10">
-        
         <div className="flex flex-col items-center mb-8">
-          {/* LOGO: 50% Smaller (h-10 instead of h-20) */}
           <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" />
-          {/* TITLE REMOVED */}
           <p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p>
         </div>
-        
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-4">
-            <div className="group">
-              <input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Username" />
-            </div>
-            <div className="group">
-              <input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Password" />
-            </div>
+            <div className="group"><input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Username" /></div>
+            <div className="group"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Password" /></div>
           </div>
-
           {error && (<div className="p-3 rounded-xl bg-red-50 border border-red-100 text-center animate-pulse"><p className="text-red-500 text-xs font-bold">{error}</p></div>)}
-
           <button type="submit" disabled={loading} className="w-full bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-400 hover:to-violet-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-pink-200 transform hover:translate-y-[-2px] hover:shadow-xl transition-all duration-300 flex justify-center items-center">
             {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Enter Dashboard'}
           </button>
         </form>
-        
-        <div className="mt-8 text-center">
-           <p className="text-[10px] text-slate-400 font-medium uppercase tracking-widest">Secured by NIMOUL</p>
-        </div>
+        <div className="mt-8 text-center"><p className="text-[10px] text-slate-400 font-medium uppercase tracking-widest">Secured by NIMOUL</p></div>
       </div>
     </div>
   );
 };
 
-// ... (DebugPanel, MetricCard, CampaignTable unchanged, omitted for brevity but required) ...
 const DebugPanel = ({ debug }) => {
   const [isOpen, setIsOpen] = useState(false);
   if (!debug) return null;
@@ -179,10 +160,7 @@ const DebugPanel = ({ debug }) => {
 
 const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, timeLabel, compareLabel, theme }) => (
   <div className={`p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border
-    ${theme === 'cute' 
-      ? 'bg-white border-pink-100 shadow-pink-100/50' 
-      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
-    }
+    ${theme === 'cute' ? 'bg-white border-pink-100 shadow-pink-100/50' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
   `}>
     <div className="flex justify-between items-start mb-2">
       <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100'}`}>
@@ -201,9 +179,7 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
          </div>
       </div>
       <h3 className={`text-2xl font-bold my-1 ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{value}</h3>
-      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>
-        {compareLabel}
-      </p>
+      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{compareLabel}</p>
     </div>
   </div>
 );
@@ -211,14 +187,11 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
 const CampaignTable = ({ data, theme }) => {
   if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active campaigns found.</div>;
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
-
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left border-collapse min-w-[1000px]">
         <thead>
-          <tr className={`border-b text-xs uppercase tracking-wide
-            ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
-          `}>
+          <tr className={`border-b text-xs uppercase tracking-wide ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}`}>
             <th className="py-3 pl-4 font-bold w-[40%]">Campaign</th>
             <th className="py-3 text-right font-bold">Spend</th>
             <th className="py-3 text-right font-bold">CTR</th>
@@ -232,9 +205,7 @@ const CampaignTable = ({ data, theme }) => {
         </thead>
         <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
           {data.map((row) => (
-            <tr key={row.id} className={`border-b transition-colors
-               ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
-            `}>
+            <tr key={row.id} className={`border-b transition-colors ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}>
               <td className="py-4 pl-4 font-medium break-words">{row.name}</td>
               <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
               <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
@@ -248,6 +219,28 @@ const CampaignTable = ({ data, theme }) => {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+};
+
+// --- SAFE TOOLTIP COMPONENT (Defined Outside) ---
+const CustomChartTooltip = ({ active, payload, label, theme }) => {
+  if (!active || !payload) return null;
+  const formatNumber = (val) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val);
+  const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
+  
+  return (
+    <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
+      <p className="mb-2 font-semibold text-sm">{label}</p>
+      {payload.map((entry, idx) => (
+        <div key={idx} className="flex items-center gap-2 text-xs mb-1">
+          <span className="w-2 h-2 rounded-full" style={{backgroundColor: entry.color}}></span>
+          <span className="capitalize">{entry.name}:</span>
+          <span className="font-mono font-bold">
+            {entry.name === 'ROAS' ? `${entry.value}x` : entry.name === 'Purchases' ? entry.value : formatCurrency(entry.value)}
+          </span>
+        </div>
+      ))}
     </div>
   );
 };
@@ -333,7 +326,6 @@ export default function Home() {
     localStorage.removeItem('dashboard_login_time');
   };
 
-  // ... (handleTimeRangeClick, handleCustomDateApply, processedData, totals, toggleTheme, getThemeColors, renderTooltip, handleDownloadDebug - same as before) ...
   const handleTimeRangeClick = (range) => {
     if (range === 'Custom') { setShowDatePicker(true); } else { setTimeRange(range); setCustomStart(''); setCustomEnd(''); }
   };
@@ -359,8 +351,14 @@ export default function Home() {
   }, [processedData]);
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
-  const getThemeColors = () => { if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' }; if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' }; return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' }; };
+  
+  const getThemeColors = () => {
+    if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
+    if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
+    return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' };
+  };
   const themeColors = getThemeColors();
+  
   const handleDownloadDebug = () => { if (!apiData.debug) return; const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'womads-debug-log.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a); };
 
   if (!mounted) return null;
@@ -377,17 +375,14 @@ export default function Home() {
         `}>
           <div className="flex justify-between items-center">
             <div className="flex items-center space-x-3">
-              {/* UPDATED HEADER: LOGO ONLY */}
               <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto object-contain" />
             </div>
             <div className="flex items-center space-x-4">
                {apiData.source === 'mock' && <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-800 rounded">Demo Mode</span>}
                <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
-               
                <div className={`hidden lg:flex items-center px-4 py-1.5 rounded-full border
                   ${theme === 'cute' ? 'bg-white border-pink-100 text-pink-400' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}
                `}><span className="text-xs font-bold mr-2">EST</span><span className="text-sm font-mono">{currentTime}</span></div>
-               
                <button onClick={toggleTheme} className={`p-2 rounded-full border shadow-sm 
                   ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400 hover:text-pink-600' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700'}
                `}>
@@ -395,13 +390,9 @@ export default function Home() {
                  {theme === 'dark' && <Heart className="w-5 h-5" />}
                  {theme === 'cute' && <Sun className="w-5 h-5" />}
                </button>
-
-               {/* LOGOUT BUTTON */}
                <button onClick={handleLogout} className={`p-2 rounded-full border shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 group
                   ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700 text-gray-500'}
-               `}>
-                 <LogOut className="w-5 h-5 group-hover:text-red-500" />
-               </button>
+               `}><LogOut className="w-5 h-5 group-hover:text-red-500" /></button>
             </div>
           </div>
         </nav>
@@ -476,7 +467,7 @@ export default function Home() {
                          <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} dy={10} />
                          <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} tickFormatter={(val) => `$${formatNumber(val)}`} />
                          <YAxis yAxisId="right" orientation="right" hide={!showRoas && !showPurchases} axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} />
-                         <Tooltip content={renderTooltip} />
+                         <Tooltip content={(props) => <CustomChartTooltip {...props} theme={theme} />} />
                          <Legend wrapperStyle={{paddingTop: "40px"}} />
                          
                          {chartType === 'area' ? (
