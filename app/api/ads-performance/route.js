@@ -210,7 +210,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (SPLIT STRATEGY) ---
+    // --- KLAVIYO (BARE METAL STRATEGY) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
@@ -264,13 +264,13 @@ export async function GET(request) {
             }
         };
 
-        // 3. FETCH DATA (SPLIT STRATEGY)
-        // We fetch Campaigns and Messages separately to avoid "Empty List" bugs with includes
+        // 3. FETCH DATA (BARE METAL - NO FILTERS)
+        // We removed all optional params (fields, sort, include) to ensure we get data.
         const [allCampaigns, allMessages, allFlows, campAggRes, flowAggRes] = await Promise.all([
-             // A. Campaigns (Clean, no includes)
-             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?fields[campaign]=name,status,send_time,scheduled_at,updated_at&sort=-updated_at', kHeaders, debugLog.klaviyo.logs),
-             // B. Messages (To link Revenue->Campaign)
-             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaign-messages/?fields[campaign-message]=campaign_id', kHeaders, debugLog.klaviyo.logs),
+             // A. Campaigns (Raw)
+             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/', kHeaders, debugLog.klaviyo.logs),
+             // B. Messages (Raw)
+             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaign-messages/', kHeaders, debugLog.klaviyo.logs),
              // C. Flows
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders, debugLog.klaviyo.logs),
              // D. Aggregates
@@ -304,6 +304,7 @@ export async function GET(request) {
         const messageToCampaignMap = {}; // MsgID -> CampaignObject
         if (allMessages) {
             allMessages.forEach(msg => {
+                // In raw fetch, relationship is usually present
                 const parentId = msg.relationships?.campaign?.data?.id;
                 if (parentId && campaignMap[parentId]) {
                     messageToCampaignMap[msg.id] = campaignMap[parentId];
@@ -332,9 +333,9 @@ export async function GET(request) {
                         processedCampaignIds.add(matchedCampaign.id);
                         diagnosticData.step4_mappedCount++;
                     } else {
-                        // UNMAPPED
-                        // Smart Filter: Only show if ID looks like a Campaign ID (26 chars)
-                        // Ignore if it looks like a Flow ID (6 chars) to clean up table
+                        // UNMAPPED FALLBACK
+                        // Only show if ID looks like a Campaign Message ID (26 chars)
+                        // Ignore short IDs (Flows) to keep table clean
                         if (messageId && messageId.length === 26) { 
                              finalCampaignsList.push({
                                 id: messageId,
