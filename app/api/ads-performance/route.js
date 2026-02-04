@@ -154,8 +154,8 @@ export async function GET(request) {
         if (!placedOrderMetric) placedOrderMetric = metricJson.data?.find(m => m.attributes.name === 'Ordered Product');
         
         if (!placedOrderMetric) {
-             addTrace('Step 1: Get Metrics', 'Could not find "Placed Order" metric.', 'GET', metricUrl, null, metricJson, 'error');
-             return NextResponse.json({ debugTrace: trace });
+              addTrace('Step 1: Get Metrics', 'Could not find "Placed Order" metric.', 'GET', metricUrl, null, metricJson, 'error');
+              return NextResponse.json({ debugTrace: trace });
         }
 
         const metricId = placedOrderMetric.id;
@@ -169,8 +169,8 @@ export async function GET(request) {
         const campJson = await campRes.json();
 
         if (!campRes.ok) {
-             trace[1] = { ...trace[1], responsePayload: campJson, status: 'error' };
-             return NextResponse.json({ debugTrace: trace });
+              trace[1] = { ...trace[1], responsePayload: campJson, status: 'error' };
+              return NextResponse.json({ debugTrace: trace });
         }
         
         trace[1] = { ...trace[1], responsePayload: campJson, status: 'success', extractedData: { name: campJson.data.attributes.name, status: campJson.data.attributes.status } };
@@ -250,8 +250,6 @@ export async function GET(request) {
   const pinToken = process.env.PINTEREST_ACCESS_TOKEN?.trim();
   const pinAdAccountId = process.env.PINTEREST_AD_ACCOUNT_ID?.trim();
   
-  // FIX: REMOVED duplicate 'klaviyoKey' declaration here. It uses the one from line 85.
-
   debugLog.env = { fb: !!fbToken, google: !!gDevToken, pinterest: !!pinToken, klaviyo: !!klaviyoKey };
 
   const [fbData, googleData, pinterestData, klaviyoData] = await Promise.all([
@@ -462,7 +460,7 @@ export async function GET(request) {
                                 purchases: totalCount,
                                 purchaseConversionValue: totalRev,
                                 isMapped: false
-                            });
+                             });
                         }
                     }
                 }
@@ -550,12 +548,12 @@ export async function GET(request) {
             });
             if (flowAggJson.data?.attributes?.data) {
                 flowAggJson.data.attributes.data.forEach(item => {
-                      item.measurements.sum_value.forEach((val, idx) => {
-                          const dateKey = dates[idx].split('T')[0];
-                          if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
-                          dailyTrend[dateKey].rev += val;
-                          dailyTrend[dateKey].count += item.measurements.count[idx];
-                      });
+                       item.measurements.sum_value.forEach((val, idx) => {
+                           const dateKey = dates[idx].split('T')[0];
+                           if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
+                           dailyTrend[dateKey].rev += val;
+                           dailyTrend[dateKey].count += item.measurements.count[idx];
+                       });
                 });
             }
         }
@@ -613,13 +611,24 @@ export async function GET(request) {
             entry.facebook = { spend: s, revenue: r, conversions: c };
             entry.spend += s; entry.revenue += r; entry.conversions += c;
         });
-        fbCampaigns = fbData.campaigns.map(c => ({
-            id: c.id, name: c.campaign_name, status: 'Active',
-            amountSpent: Number(c.spend), ctr: c.impressions ? ((c.inline_link_clicks/c.impressions)*100).toFixed(2) : 0,
-            purchases: getActionValue(c.actions, 'offsite_conversion.fb_pixel_purchase'),
-            purchaseConversionValue: getActionValue(c.action_values, 'offsite_conversion.fb_pixel_purchase'),
-            purchaseRoas: Number(c.spend) ? (getActionValue(c.action_values, 'offsite_conversion.fb_pixel_purchase')/c.spend).toFixed(2) : 0
-        }));
+        fbCampaigns = fbData.campaigns.map(c => {
+            const spend = Number(c.spend) || 0;
+            const purchases = getActionValue(c.actions, 'offsite_conversion.fb_pixel_purchase');
+            const rev = getActionValue(c.action_values, 'offsite_conversion.fb_pixel_purchase');
+            const atc = getActionValue(c.actions, 'add_to_cart') || getActionValue(c.actions, 'omni_add_to_cart');
+            
+            return {
+                id: c.id, name: c.campaign_name, status: 'Active',
+                amountSpent: spend, 
+                ctr: c.impressions ? ((c.inline_link_clicks/c.impressions)*100).toFixed(2) : 0,
+                addToCarts: atc,
+                costPerAddToCart: atc > 0 ? (spend / atc) : 0,
+                purchases: purchases,
+                costPerResult: purchases > 0 ? (spend / purchases) : 0,
+                purchaseConversionValue: rev,
+                purchaseRoas: spend > 0 ? (rev/spend).toFixed(2) : 0
+            };
+        });
     }
 
     if (googleData) {
@@ -631,12 +640,23 @@ export async function GET(request) {
             entry.google = { spend: s, revenue: r, conversions: c };
             entry.spend += s; entry.revenue += r; entry.conversions += c;
         });
-        googleCampaigns = googleData.campaigns.map(row => ({
-            id: row.campaign.id, name: row.campaign.name, status: row.campaign.status,
-            amountSpent: Number(row.metrics.costMicros)/1000000, ctr: row.metrics.impressions ? ((row.metrics.clicks/row.metrics.impressions)*100).toFixed(2) : 0,
-            purchases: Number(row.metrics.conversions), purchaseConversionValue: Number(row.metrics.conversionsValue),
-            purchaseRoas: Number(row.metrics.costMicros) ? (Number(row.metrics.conversionsValue)/(Number(row.metrics.costMicros)/1000000)).toFixed(2) : 0
-        }));
+        googleCampaigns = googleData.campaigns.map(row => {
+            const spend = Number(row.metrics.costMicros)/1000000;
+            const purchases = Number(row.metrics.conversions);
+            const rev = Number(row.metrics.conversionsValue);
+            
+            return {
+                id: row.campaign.id, name: row.campaign.name, status: row.campaign.status,
+                amountSpent: spend, 
+                ctr: row.metrics.impressions ? ((row.metrics.clicks/row.metrics.impressions)*100).toFixed(2) : 0,
+                addToCarts: 0, // Not easily available without segmentation
+                costPerAddToCart: 0,
+                purchases: purchases, 
+                costPerResult: purchases > 0 ? (spend / purchases) : 0,
+                purchaseConversionValue: rev,
+                purchaseRoas: spend > 0 ? (rev/spend).toFixed(2) : 0
+            };
+        });
     }
 
     if (pinterestData) {
@@ -648,12 +668,23 @@ export async function GET(request) {
             entry.pinterest = { spend: s, revenue: r, conversions: c };
             entry.spend += s; entry.revenue += r; entry.conversions += c;
         });
-        pinterestCampaigns = pinterestData.campaigns.map(row => ({
-            id: row.CAMPAIGN_ID, name: row.CAMPAIGN_NAME, status: 'Active',
-            amountSpent: row.SPEND_IN_MICRO_DOLLAR / 1000000, ctr: row.TOTAL_IMPRESSION ? ((row.TOTAL_CLICKTHROUGH/row.TOTAL_IMPRESSION)*100).toFixed(2) : 0,
-            purchases: row.TOTAL_CONVERSIONS, purchaseConversionValue: row.TOTAL_VALUE_IN_MICRO_DOLLAR / 1000000,
-            purchaseRoas: row.SPEND_IN_MICRO_DOLLAR ? (row.TOTAL_VALUE_IN_MICRO_DOLLAR/row.SPEND_IN_MICRO_DOLLAR).toFixed(2) : 0
-        }));
+        pinterestCampaigns = pinterestData.campaigns.map(row => {
+            const spend = row.SPEND_IN_MICRO_DOLLAR / 1000000;
+            const purchases = row.TOTAL_CONVERSIONS;
+            const rev = row.TOTAL_VALUE_IN_MICRO_DOLLAR / 1000000;
+            
+            return {
+                id: row.CAMPAIGN_ID, name: row.CAMPAIGN_NAME, status: 'Active',
+                amountSpent: spend, 
+                ctr: row.TOTAL_IMPRESSION ? ((row.TOTAL_CLICKTHROUGH/row.TOTAL_IMPRESSION)*100).toFixed(2) : 0,
+                addToCarts: 0, // Requires additional col request
+                costPerAddToCart: 0,
+                purchases: purchases, 
+                costPerResult: purchases > 0 ? (spend / purchases) : 0,
+                purchaseConversionValue: rev,
+                purchaseRoas: spend > 0 ? (rev/spend).toFixed(2) : 0
+            };
+        });
     }
 
     if (klaviyoData && klaviyoData.trend) {
@@ -672,12 +703,12 @@ export async function GET(request) {
     
     finalTrend.sort((a,b) => new Date(a.dateObj) - new Date(b.dateObj));
     finalTrend = finalTrend.map(item => ({
-         ...item,
-         roas: item.spend ? (item.revenue/item.spend).toFixed(2) : 0,
-         facebook: { ...item.facebook, roas: item.facebook?.spend ? (item.facebook.revenue/item.facebook.spend).toFixed(2) : 0 },
-         google: { ...item.google, roas: item.google?.spend ? (item.google.revenue/item.google.spend).toFixed(2) : 0 },
-         pinterest: { ...item.pinterest, roas: item.pinterest?.spend ? (item.pinterest.revenue/item.pinterest.spend).toFixed(2) : 0 },
-         klaviyo: { ...item.klaviyo, roas: 0 }
+          ...item,
+          roas: item.spend ? (item.revenue/item.spend).toFixed(2) : 0,
+          facebook: { ...item.facebook, roas: item.facebook?.spend ? (item.facebook.revenue/item.facebook.spend).toFixed(2) : 0 },
+          google: { ...item.google, roas: item.google?.spend ? (item.google.revenue/item.google.spend).toFixed(2) : 0 },
+          pinterest: { ...item.pinterest, roas: item.pinterest?.spend ? (item.pinterest.revenue/item.pinterest.spend).toFixed(2) : 0 },
+          klaviyo: { ...item.klaviyo, roas: 0 }
     }));
   }
 
