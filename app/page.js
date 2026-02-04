@@ -397,7 +397,12 @@ export default function Home() {
 
   const [platformFilter, setPlatformFilter] = useState('Facebook');
   const [chartType, setChartType] = useState('bar'); 
-  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [] }, debug: null, dateRange: {} });
+  const [apiData, setApiData] = useState({ 
+      trend: [], 
+      campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [], klaviyoDiagnostics: {} }, 
+      debug: null, 
+      dateRange: {} 
+  });
   const [loading, setLoading] = useState(false);
   
   const [showRevenue, setShowRevenue] = useState(true);
@@ -653,16 +658,31 @@ export default function Home() {
                  <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
-                    {/* ADDED: API Inspector for Campaigns */}
-                    <ApiInspector title="Campaign Values Report" request={apiData.debug?.klaviyo?.requests?.campaign} response={apiData.debug?.klaviyo?.responses?.campaignRaw} theme={theme} />
+                    
+                    {/* --- KLAVIYO DIAGNOSTIC SECTION --- */}
+                    <div className="mt-8 border-t border-gray-200 dark:border-gray-700 pt-6">
+                        <h4 className="text-sm font-bold uppercase text-red-500 mb-3 tracking-wider flex items-center gap-2">
+                           <Terminal className="w-4 h-4" /> 
+                           KLAVIYO DIAGNOSTIC DATA
+                        </h4>
+                        <div className="bg-gray-950 text-green-400 p-6 rounded-xl overflow-auto max-h-[600px] text-xs font-mono shadow-inner border border-gray-800">
+                           {apiData.campaigns.klaviyoDiagnostics ? (
+                               <pre>{JSON.stringify(apiData.campaigns.klaviyoDiagnostics, null, 2)}</pre>
+                           ) : (
+                               <div className="flex flex-col items-center justify-center h-32 text-gray-500">
+                                   <p className="font-bold">NO DIAGNOSTIC DATA AVAILABLE</p>
+                                   <p>Check backend API logs.</p>
+                               </div>
+                           )}
+                        </div>
+                        <p className="text-[10px] text-gray-400 mt-2">Copy the content above and paste it for debugging.</p>
+                    </div>
                  </div>
 
                  {/* 2. Flows Table (Full Width, Stacked Below) */}
                  <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} isFlow={true} />
-                    {/* ADDED: API Inspector for Flows */}
-                    <ApiInspector title="Flow Values Report" request={apiData.debug?.klaviyo?.requests?.flow} response={apiData.debug?.klaviyo?.responses?.flowRaw} theme={theme} />
                  </div>
               </div>
 
