@@ -51,9 +51,7 @@ const getCompareLabel = (range) => {
 const RawDataViewer = ({ title, data, trace }) => {
   const [show, setShow] = useState(false);
   
-  // If we have data, show it. If not, fallback to trace (raw API response) for debugging.
   const hasData = data && data.length > 0;
-  // If data is empty, we MUST show trace if it exists to debug why
   const displayContent = hasData ? data : trace;
   
   if (!displayContent) return null;
@@ -85,7 +83,6 @@ const RawDataViewer = ({ title, data, trace }) => {
 
 const DateRangeChip = ({ start, end, theme }) => {
   if (!start || !end) return null;
-  // Use UTC to format based on the string provided by backend to ensure we display exactly what they sent
   const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return (
     <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
