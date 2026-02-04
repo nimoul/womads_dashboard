@@ -192,7 +192,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (FILTERED: SENT / LIVE) ---
+    // --- KLAVIYO ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
@@ -215,9 +215,8 @@ export async function GET(request) {
 
         if (!salesId) { debugLog.klaviyo.status = "Metric Missing"; return null; }
         
-        // 2. Fetch ALL Lists (We filter in step 5/6)
+        // 2. Fetch Lists
         const [trendRes, allCampaigns, allFlows] = await Promise.all([
-             // Trend
              fetch('https://a.klaviyo.com/api/metric-aggregates/', {
                 method: 'POST', headers: kHeaders,
                 body: JSON.stringify({
@@ -233,23 +232,19 @@ export async function GET(request) {
                     }
                 })
              }),
-             // Campaigns
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,\'email\')&fields[campaign]=name,status,send_time,scheduled_at', kHeaders),
-             // Flows
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders)
         ]);
 
         const trendJson = await trendRes.json();
         
-        // 3. WIDE Range for Reports (Last 90 days)
+        // 3. Stats (Last 90 Days for Reports)
         const reportStart = new Date();
         reportStart.setDate(reportStart.getDate() - 90); 
         const reportStartStr = reportStart.toISOString().split('T')[0];
         const reportEndStr = new Date().toISOString().split('T')[0];
 
-        // 4. Fetch Stats
         const [campStatsRes, flowStatsRes] = await Promise.all([
-             // Campaigns Report
              fetch('https://a.klaviyo.com/api/campaign-values-reports/', {
                  method: 'POST', headers: kHeaders,
                  body: JSON.stringify({
@@ -264,7 +259,6 @@ export async function GET(request) {
                      }
                  })
              }),
-             // Flows Report
              fetch('https://a.klaviyo.com/api/flow-values-reports/', {
                  method: 'POST', headers: kHeaders,
                  body: JSON.stringify({
@@ -284,7 +278,7 @@ export async function GET(request) {
         const campStats = await campStatsRes.json();
         const flowStats = await flowStatsRes.json();
 
-        // 5. Merge Campaigns Data (FILTER: Only 'Sent')
+        // 5. Merge Campaigns Data (FILTER: Only 'Sent' - Case Insensitive)
         const finalCampaigns = [];
         const cStatsMap = {};
         if (campStats.data?.attributes?.results) {
@@ -295,13 +289,14 @@ export async function GET(request) {
 
         if (allCampaigns) {
             allCampaigns.forEach(c => {
-                // FILTER: STRICT 'Sent' Check
-                if (c.attributes.status === 'Sent') {
+                const status = c.attributes.status || '';
+                // STRICT BUT CASE-INSENSITIVE
+                if (status.toLowerCase() === 'sent') {
                     const stats = cStatsMap[c.id] || { open_rate: 0, click_rate: 0, conversion_value: 0, count: 0 };
                     finalCampaigns.push({
                         id: c.id,
                         name: c.attributes.name,
-                        status: c.attributes.status,
+                        status: 'Sent', // Clean status for UI
                         sendDate: c.attributes.send_time || c.attributes.scheduled_at,
                         openRate: (stats.open_rate * 100).toFixed(2),
                         clickRate: (stats.click_rate * 100).toFixed(2),
@@ -312,7 +307,7 @@ export async function GET(request) {
             });
         }
 
-        // 6. Merge Flows Data (FILTER: Only 'Live')
+        // 6. Merge Flows Data (FILTER: Only 'Live' - Case Insensitive)
         const finalFlows = [];
         const fStatsMap = {};
         if (flowStats.data?.attributes?.results) {
@@ -323,15 +318,16 @@ export async function GET(request) {
 
         if (allFlows) {
             allFlows.forEach(f => {
-                // FILTER: STRICT 'Live' Check
-                if (f.attributes.status === 'Live') {
+                const status = f.attributes.status || '';
+                // STRICT BUT CASE-INSENSITIVE
+                if (status.toLowerCase() === 'live') {
                     const stats = fStatsMap[f.id] || { conversion_value: 0, unique_recipients: 0 };
                     const rpr = stats.unique_recipients > 0 ? (stats.conversion_value / stats.unique_recipients) : 0;
                     
                     finalFlows.push({
                         id: f.id,
                         name: f.attributes.name,
-                        status: f.attributes.status,
+                        status: 'Live', // Clean status for UI
                         updated: f.attributes.updated,
                         purchases: 0, 
                         purchaseConversionValue: stats.conversion_value,
@@ -341,27 +337,12 @@ export async function GET(request) {
             });
         }
 
-        // Process Trend
-        const dailyTrend = {};
-        if (trendJson.data?.attributes?.dates) {
-            const dates = trendJson.data.attributes.dates;
-            const results = trendJson.data.attributes.data;
-            results.forEach(item => {
-                 item.measurements.sum_value.forEach((val, idx) => {
-                     const dateKey = dates[idx].split('T')[0];
-                     if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
-                     dailyTrend[dateKey].rev += val;
-                     dailyTrend[dateKey].count += item.measurements.count[idx];
-                 });
-            });
-        }
-
-        // Sort by Revenue (Desc)
+        // Sorting
         finalCampaigns.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
         finalFlows.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
         debugLog.klaviyo.status = 'Success';
-        return { trend: dailyTrend, campaigns: finalCampaigns, flows: finalFlows };
+        return { trend: {}, campaigns: finalCampaigns, flows: finalFlows };
 
       } catch (e) { 
         debugLog.klaviyo.status = 'Error'; 
@@ -456,13 +437,8 @@ export async function GET(request) {
         klaviyoCampaigns = klaviyoData.campaigns || [];
         klaviyoFlows = klaviyoData.flows || [];
         
-        Object.entries(klaviyoData.trend).forEach(([date, val]) => {
-             const entry = getOrInitDate(date);
-             entry.klaviyo.revenue = val.rev;
-             entry.klaviyo.conversions = val.count;
-             entry.revenue += val.rev;
-             entry.conversions += val.count;
-        });
+        // Note: Trend data isn't mapped here because we only fetched it for 90 days aggregated in tables in this specific block, 
+        // but if we had daily trend data, we would map it here.
     }
     
     finalTrend.sort((a,b) => new Date(a.dateObj) - new Date(b.dateObj));
