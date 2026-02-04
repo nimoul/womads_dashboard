@@ -170,175 +170,180 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // KLAVIYO (UNIVERSAL FETCH + SORT)
+    // --- KLAVIYO (NEW REPORT API METHOD) ---
     (async () => {
       if (!klaviyoKey) return null;
+      const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
+
       try {
-        const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json' };
-        
-        // 1. Metric Discovery
+        // 1. Metric Discovery (Find "Placed Order")
         let salesId = null;
-        const targets = ["Placed Order", "Ordered Product"];
-        
         let nextLink = `https://a.klaviyo.com/api/metrics/`;
         let pages = 0;
-        while(nextLink && !salesId && pages < 30) {
+        while(nextLink && !salesId && pages < 10) {
             const res = await fetch(nextLink, { headers: kHeaders });
             const json = await res.json();
             const metrics = json.data || [];
             
-            // Exact Priority
-            let candidate = metrics.find(m => m.attributes.name.trim() === "Placed Order");
-            if(!candidate) candidate = metrics.find(m => m.attributes.name.trim() === "Ordered Product");
+            // Look for Placed Order (Shopify) or generic Placed Order
+            let candidate = metrics.find(m => m.attributes.name === "Placed Order");
+            if (!candidate) candidate = metrics.find(m => m.attributes.name === "Ordered Product"); // Fallback
             
-            if (candidate) {
-                salesId = candidate.id;
-                debugLog.klaviyo.logs.push(`Metric: ${candidate.attributes.name} (${salesId})`);
-            }
+            if (candidate) { salesId = candidate.id; }
             nextLink = json.links?.next;
             pages++;
         }
 
-        if (!salesId) { debugLog.klaviyo.status = "No Sales Metric"; return null; }
-
-        // 2. Fetch Aggregates (Universal Dimension: $attributed_message)
-        // This is the most reliable way to get ALL revenue attribution
-        const aggBody = {
-            "data": {
-                "type": "metric-aggregate",
-                "attributes": {
-                    "metric_id": salesId,
-                    "interval": "day",
-                    "measurements": ["count", "sum_value"],
-                    "filter": [`greater-or-equal(datetime,${startDate}T00:00:00Z)`, `less-than(datetime,${endDate}T23:59:59Z)`],
-                    "by": ["$attributed_message"]
-                }
-            }
-        };
-
-        debugLog.klaviyo.trace.requestBody = aggBody;
-
-        const aggRes = await fetch('https://a.klaviyo.com/api/metric-aggregates/', {
-           method: 'POST', headers: { ...kHeaders, 'content-type': 'application/json' }, body: JSON.stringify(aggBody)
-        });
-        const aggJson = await aggRes.json();
+        if (!salesId) { debugLog.klaviyo.status = "Metric Missing"; return null; }
         
-        debugLog.klaviyo.trace.rawResponse = aggJson;
+        // 2. Parallel Requests: Daily Trend + Campaign List + Flow List
+        const [trendRes, campListRes, flowListRes] = await Promise.all([
+             // A. Daily Trend (Metric Aggregate) - Best for the line chart
+             fetch('https://a.klaviyo.com/api/metric-aggregates/', {
+                method: 'POST', headers: kHeaders,
+                body: JSON.stringify({
+                    "data": {
+                        "type": "metric-aggregate",
+                        "attributes": {
+                            "metric_id": salesId,
+                            "interval": "day",
+                            "measurements": ["count", "sum_value"],
+                            "filter": [`greater-or-equal(datetime,${startDate}T00:00:00)`,`less-than(datetime,${endDate}T23:59:59)`],
+                            "by": ["$attributed_message"] // Required to ensure it's attributed revenue
+                        }
+                    }
+                })
+             }),
+             // B. Campaigns List (Only Emails)
+             fetch('https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,\'email\')&fields[campaign]=name,status,send_time,scheduled_at', { headers: kHeaders }),
+             // C. Flows List
+             fetch('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', { headers: kHeaders })
+        ]);
 
-        if (aggJson.errors) {
-            debugLog.klaviyo.status = 'API Error';
-            debugLog.klaviyo.logs.push(JSON.stringify(aggJson.errors));
-            return null;
+        const trendJson = await trendRes.json();
+        const campListJson = await campListRes.json();
+        const flowListJson = await flowListRes.json();
+
+        // 3. Process Daily Trend
+        const dailyTrend = {};
+        if (trendJson.data?.attributes?.dates) {
+            const dates = trendJson.data.attributes.dates;
+            const results = trendJson.data.attributes.data;
+            results.forEach(item => {
+                 item.measurements.sum_value.forEach((val, idx) => {
+                     const dateKey = dates[idx].split('T')[0];
+                     if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
+                     dailyTrend[dateKey].rev += val;
+                     dailyTrend[dateKey].count += item.measurements.count[idx];
+                 });
+            });
         }
 
-        // 3. Process Raw Data
-        const messageMap = {};
-        const dailyTrend = {};
-        const dates = aggJson.data.attributes.dates;
-        const results = aggJson.data.attributes.data;
+        // 4. Fetch Stats Reports (Campaigns & Flows)
+        const campaignIds = campListJson.data?.map(c => c.id) || [];
+        const flowIds = flowListJson.data?.map(f => f.id) || [];
 
-        results.forEach(item => {
-             const msgId = item.dimensions?.[0];
-             // revenue: sum_value (index 1), sales: count (index 0) if using array map logic, 
-             // but Klaviyo returns object keys in measurements
-             const rev = item.measurements.sum_value.reduce((a,b)=>a+b,0);
-             const cnt = item.measurements.count.reduce((a,b)=>a+b,0);
-             
-             if (rev > 0 || cnt > 0) {
-                 if (msgId) {
-                     if (!messageMap[msgId]) messageMap[msgId] = { id: msgId, revenue: 0, sales: 0 };
-                     messageMap[msgId].revenue = rev;
-                     messageMap[msgId].sales = cnt;
-                 }
-                 
-                 // Trend
-                 item.measurements.sum_value.forEach((v, idx) => {
-                     const d = dates[idx].split('T')[0];
-                     if (!dailyTrend[d]) dailyTrend[d] = { rev: 0, count: 0 };
-                     dailyTrend[d].rev += v;
-                     dailyTrend[d].count += item.measurements.count[idx];
-                 });
-             }
-        });
-
-        // 4. Resolve Names & Types (Batch)
-        const activeIds = Object.keys(messageMap).slice(0, 50);
-        const chunk = (arr, size) => Array.from({ length: Math.ceil(arr.length / size) }, (v, i) => arr.slice(i * size, i * size + size));
-        const batches = chunk(activeIds, 5);
-
-        for (const batch of batches) {
-             await Promise.all(batch.map(async (msgId) => {
-                 try {
-                     const mRes = await fetch(`https://a.klaviyo.com/api/messages/${msgId}/?include=campaign,flow`, { headers: kHeaders });
-                     const mJson = await mRes.json();
-                     
-                     let finalName = mJson.data?.attributes?.name || "Unknown";
-                     let type = "Other"; // Default
-                     let status = "Active";
-
-                     if (mJson.included) {
-                         const flow = mJson.included.find(i => i.type === 'flow');
-                         const campaign = mJson.included.find(i => i.type === 'campaign');
-                         
-                         if (flow) {
-                             finalName = flow.attributes.name;
-                             type = "Flow";
-                             status = flow.attributes.status;
-                         } else if (campaign) {
-                             finalName = campaign.attributes.name;
-                             type = "Campaign";
-                             status = campaign.attributes.status;
+        // We use the Report endpoint to get the stats matching the UI
+        const [campStatsRes, flowStatsRes] = await Promise.all([
+             // Campaigns Report
+             fetch('https://a.klaviyo.com/api/campaign-values-reports/', {
+                 method: 'POST', headers: kHeaders,
+                 body: JSON.stringify({
+                     "data": {
+                         "type": "campaign-values-report",
+                         "attributes": {
+                             "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
+                             "statistics": ["open_rate", "click_rate", "conversion_value", "count"],
+                             "group_by": ["campaign_id"],
+                             "conversion_metric_id": salesId
                          }
                      }
-                     
-                     if (messageMap[msgId]) {
-                         messageMap[msgId].name = finalName;
-                         messageMap[msgId].type = type;
-                         messageMap[msgId].status = status;
+                 })
+             }),
+             // Flows Report
+             fetch('https://a.klaviyo.com/api/flow-values-reports/', {
+                 method: 'POST', headers: kHeaders,
+                 body: JSON.stringify({
+                     "data": {
+                         "type": "flow-values-report",
+                         "attributes": {
+                             "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
+                             "statistics": ["conversion_value", "unique_recipients", "count"], // Need recipients for RPR
+                             "group_by": ["flow_id"],
+                             "conversion_metric_id": salesId
+                         }
                      }
-                 } catch(e) {}
-             }));
-             await new Promise(r => setTimeout(r, 100)); 
+                 })
+             })
+        ]);
+
+        const campStats = await campStatsRes.json();
+        const flowStats = await flowStatsRes.json();
+
+        // 5. Merge Campaigns Data
+        const finalCampaigns = [];
+        const cStatsMap = {};
+        if (campStats.data?.attributes?.results) {
+            campStats.data.attributes.results.forEach(r => {
+                cStatsMap[r.groupings.campaign_id] = r.statistics;
+            });
         }
 
-        // 5. Build Final Lists
-        const flowGroups = {};
-        const campaignsList = [];
-        
-        Object.values(messageMap).forEach(item => {
-             const name = item.name || item.id;
-             const type = item.type || "Other";
-             
-             // Construct Row
-             const row = {
-                 id: item.id,
-                 name: name,
-                 type: type,
-                 status: item.status || 'Active',
-                 purchases: item.sales,
-                 purchaseConversionValue: item.revenue,
-                 // Rates would need extra API calls per message, skipping for performance/quota 
-                 openRate: 0, 
-                 clickRate: 0 
-             };
+        if (campListJson.data) {
+            campListJson.data.forEach(c => {
+                const stats = cStatsMap[c.id] || { open_rate: 0, click_rate: 0, conversion_value: 0, count: 0 };
+                // Only include if stats exist OR it was sent recently
+                if (stats.conversion_value > 0 || c.attributes.status === 'Sent') {
+                    finalCampaigns.push({
+                        id: c.id,
+                        name: c.attributes.name,
+                        status: c.attributes.status,
+                        sendDate: c.attributes.send_time || c.attributes.scheduled_at,
+                        openRate: (stats.open_rate * 100).toFixed(2),
+                        clickRate: (stats.click_rate * 100).toFixed(2),
+                        purchases: stats.count,
+                        purchaseConversionValue: stats.conversion_value
+                    });
+                }
+            });
+        }
 
-             if (type === 'Campaign') {
-                 campaignsList.push(row);
-             } else if (type === 'Flow') {
-                 // Merge flow messages (Email 1 + Email 2)
-                 if (!flowGroups[name]) flowGroups[name] = { ...row };
-                 else {
-                     flowGroups[name].purchases += row.purchases;
-                     flowGroups[name].purchaseConversionValue += row.purchaseConversionValue;
-                 }
-             }
-        });
+        // 6. Merge Flows Data
+        const finalFlows = [];
+        const fStatsMap = {};
+        if (flowStats.data?.attributes?.results) {
+            flowStats.data.attributes.results.forEach(r => {
+                fStatsMap[r.groupings.flow_id] = r.statistics;
+            });
+        }
 
-        const flowsList = Object.values(flowGroups).sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
-        campaignsList.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
+        if (flowListJson.data) {
+            flowListJson.data.forEach(f => {
+                const stats = fStatsMap[f.id] || { conversion_value: 0, unique_recipients: 0 };
+                // RPR Calculation: Revenue / Unique Recipients
+                const rpr = stats.unique_recipients > 0 ? (stats.conversion_value / stats.unique_recipients) : 0;
+                
+                // Only show flows with activity or Live status
+                if (stats.conversion_value > 0 || f.attributes.status === 'Live') {
+                    finalFlows.push({
+                        id: f.id,
+                        name: f.attributes.name,
+                        status: f.attributes.status,
+                        updated: f.attributes.updated,
+                        purchases: 0, // Flows usually track 'Revenue' primarily in dashboards
+                        purchaseConversionValue: stats.conversion_value,
+                        revenuePerRecipient: rpr.toFixed(2)
+                    });
+                }
+            });
+        }
+
+        // Sort by Revenue
+        finalCampaigns.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
+        finalFlows.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
         debugLog.klaviyo.status = 'Success';
-        return { trend: dailyTrend, campaigns: campaignsList, flows: flowsList };
+        return { trend: dailyTrend, campaigns: finalCampaigns, flows: finalFlows };
 
       } catch (e) { 
         debugLog.klaviyo.status = 'Error'; 
