@@ -384,8 +384,22 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
   const formatDate = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '-';
 
-  // FILTER LOGIC:
-  // For Klaviyo (both flows and campaigns), only show items that have revenue OR purchases > 0
+  const renderStatus = (status) => {
+     let color = 'bg-gray-100 text-gray-600';
+     const s = status ? status.toLowerCase() : 'unknown';
+     
+     if (s === 'active' || s === 'enabled' || s === 'live') color = 'bg-emerald-100 text-emerald-700';
+     else if (s === 'paused') color = 'bg-yellow-100 text-yellow-700';
+     else if (s === 'archived') color = 'bg-gray-100 text-gray-400';
+     else if (s === 'sent') color = 'bg-blue-100 text-blue-700';
+     
+     return (
+         <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${color}`}>
+            {status || 'Unknown'}
+         </span>
+     );
+  };
+
   const filteredData = isKlaviyo 
      ? data.filter(row => row.purchaseConversionValue > 0 || row.purchases > 0)
      : data;
@@ -399,11 +413,9 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            {/* WIDENED COLUMN for Name */}
             <th className="py-3 pl-4 font-bold w-[40%]">{isFlow ? 'Flow Name' : (isKlaviyo ? (ENABLE_DEBUG_MODE ? 'Campaign (ID & Name)' : 'Campaign') : 'Campaign')}</th>
             {isKlaviyo ? (
                 isFlow ? (
-                  // FLOWS HEADERS
                   <>
                       <th className="py-3 text-right font-bold">Status</th>
                       <th className="py-3 text-right font-bold">Updated</th>
@@ -411,7 +423,6 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
                       <th className="py-3 text-right pr-4 font-bold">Revenue</th>
                   </>
                 ) : (
-                  // CAMPAIGN HEADERS
                   <>
                     <th className="py-3 text-right font-bold">Status</th>
                     <th className="py-3 text-right font-bold">Send Date</th>
@@ -420,8 +431,8 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
                   </>
                 )
             ) : (
-                // AD PLATFORM HEADERS (Standard)
                 <>
+                  <th className="py-3 text-right font-bold">Status</th>
                   <th className="py-3 text-right font-bold">Spend</th>
                   <th className="py-3 text-right font-bold">CTR</th>
                   <th className="py-3 text-right font-bold">ATC</th>
@@ -439,7 +450,6 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
             <tr key={row.id} className={`border-b transition-colors
                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
             `}>
-              {/* Conditional ID Rendering based on Debug Mode */}
               <td className="py-4 pl-4 font-medium break-words">
                   {isKlaviyo && !isFlow && ENABLE_DEBUG_MODE && (
                       <span className="font-mono text-[10px] text-gray-400 mr-2 border border-gray-200 rounded px-1.5 py-0.5 bg-gray-50 select-all">
@@ -450,33 +460,23 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
               </td>
               {isKlaviyo ? (
                   isFlow ? (
-                      // FLOW ROWS
                       <>
-                        <td className="py-4 text-right tabular-nums text-xs font-semibold">
-                            <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${
-                                row.status === 'Live' ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-600'
-                            }`}>{row.status}</span>
-                        </td>
+                        <td className="py-4 text-right tabular-nums text-xs font-semibold">{renderStatus(row.status)}</td>
                         <td className="py-4 text-right tabular-nums text-xs">{formatDate(row.updated)}</td>
                         <td className="py-4 text-right tabular-nums">{row.purchases}</td>
                         <td className="py-4 text-right pr-4 tabular-nums font-bold text-emerald-600">{fmt(row.purchaseConversionValue)}</td>
                       </>
                   ) : (
-                      // CAMPAIGN ROWS
                       <>
-                        <td className="py-4 text-right tabular-nums text-xs font-semibold">
-                            <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${
-                                row.status === 'Sent' ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-600'
-                            }`}>{row.status}</span>
-                        </td>
+                        <td className="py-4 text-right tabular-nums text-xs font-semibold">{renderStatus(row.status)}</td>
                         <td className="py-4 text-right tabular-nums text-xs">{formatDate(row.sendDate)}</td>
                         <td className="py-4 text-right tabular-nums">{row.purchases}</td>
                         <td className="py-4 text-right pr-4 tabular-nums font-bold text-emerald-600">{fmt(row.purchaseConversionValue)}</td>
                       </>
                   )
               ) : (
-                  // AD PLATFORM ROWS
                   <>
+                    <td className="py-4 text-right tabular-nums text-xs font-semibold">{renderStatus(row.status)}</td>
                     <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
                     <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
                     <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>
@@ -526,7 +526,6 @@ export default function Home() {
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  // CHANGED: Platform toggle state (Facebook default true)
   const [toggles, setToggles] = useState({
       facebook: true,
       google: false,
@@ -575,7 +574,8 @@ export default function Home() {
 
   // Clock
   useEffect(() => {
-    const t = () => setCurrentTime(new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }));
+    // CHANGED: Use America/New_York
+    const t = () => setCurrentTime(new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }));
     t(); const i = setInterval(t, 60000); return () => clearInterval(i);
   }, []);
 
@@ -668,7 +668,7 @@ export default function Home() {
         conversions: c, 
         spendGrowth: calculateGrowth(processedData, 'spend'), 
         revGrowth: calculateGrowth(processedData, 'revenue'), 
-        roasGrowth: calculateRoasGrowth(processedData), // Note: this compares graph points
+        roasGrowth: calculateRoasGrowth(processedData), 
         convGrowth: calculateGrowth(processedData, 'conversions') 
     };
   }, [processedData, apiData, toggles]);
@@ -683,7 +683,6 @@ export default function Home() {
           klaviyoFlows: { revenue: 0, orders: 0 }
       };
 
-      // Sum from table data as it's the most granular source for campaigns vs flows
       if (apiData.campaigns.facebook) {
           apiData.campaigns.facebook.forEach(c => { sums.facebook.revenue += c.purchaseConversionValue; sums.facebook.orders += c.purchases; });
       }
@@ -732,7 +731,7 @@ export default function Home() {
                <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
                <div className={`hidden lg:flex items-center px-4 py-1.5 rounded-full border
                  ${theme === 'cute' ? 'bg-white border-pink-100 text-pink-400' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}
-               `}><span className="text-xs font-bold mr-2">PT</span><span className="text-sm font-mono">{currentTime}</span></div>
+               `}><span className="text-xs font-bold mr-2">EST</span><span className="text-sm font-mono">{currentTime}</span></div>
                <button onClick={toggleTheme} className={`p-2 rounded-full border shadow-sm 
                  ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400 hover:text-pink-600' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700'}
                `}>
@@ -754,7 +753,6 @@ export default function Home() {
                 <p className={`text-sm mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-500'}`}>Combined Performance</p>
              </div>
              <div className="flex flex-col md:flex-row gap-4 items-center">
-                {/* CHANGED: TOGGLES INSTEAD OF SWATCHES */}
                 <div className={`p-1.5 rounded-xl border shadow-sm flex items-center gap-2
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
@@ -800,7 +798,7 @@ export default function Home() {
                 <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
               </div>
 
-              {/* NEW: INDIVIDUAL PLATFORM SUMMARY CARDS */}
+              {/* INDIVIDUAL PLATFORM SUMMARY CARDS */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
                   <PlatformSummaryCard title="Facebook" revenue={platformTotals.facebook.revenue} orders={platformTotals.facebook.orders} icon={Facebook} colorClass="bg-blue-500" theme={theme} />
                   <PlatformSummaryCard title="Google" revenue={platformTotals.google.revenue} orders={platformTotals.google.orders} icon={Search} colorClass="bg-orange-500" theme={theme} />
