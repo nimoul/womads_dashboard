@@ -29,7 +29,6 @@ const getDateRange = (range, customStart, customEnd) => {
     return { start: customStart, end: customEnd };
   }
 
-  // Anchor to Pacific Time (Klaviyo/FB default)
   const pacificString = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
   const anchor = new Date(pacificString);
   const formatDate = (date) => date.toISOString().split('T')[0];
@@ -177,157 +176,167 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // KLAVIYO (Multi-Metric Fetch for Rates)
+    // KLAVIYO (CAMPAIGN/FLOW RESOLVER)
     (async () => {
       if (!klaviyoKey) return null;
       try {
         const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json' };
-
-        // 1. Find Metric IDs for Sales, Opens, Clicks
-        const metricNames = ["Placed Order", "Opened Email", "Clicked Email", "Received Email"];
-        const metricIds = {};
         
-        // Scan for IDs
+        // 1. Metric Discovery (Same as before)
+        const targetMetrics = ["Placed Order", "Ordered Product", "Opened Email", "Clicked Email", "Received Email", "Sent Email"];
+        const metricIds = {};
         let nextLink = `https://a.klaviyo.com/api/metrics/`;
         let pages = 0;
+        
         while(nextLink && Object.keys(metricIds).length < 4 && pages < 15) {
             const res = await fetch(nextLink, { headers: kHeaders });
             const json = await res.json();
-            const metrics = json.data || [];
-            metrics.forEach(m => {
+            (json.data || []).forEach(m => {
                 const name = m.attributes.name;
-                if (metricNames.includes(name)) metricIds[name] = m.id;
+                if (targetMetrics.includes(name)) metricIds[name] = m.id;
             });
             nextLink = json.links?.next;
             pages++;
         }
+        
+        const salesId = metricIds["Placed Order"] || metricIds["Ordered Product"];
+        const opensId = metricIds["Opened Email"];
+        const clicksId = metricIds["Clicked Email"];
+        const recId = metricIds["Received Email"] || metricIds["Sent Email"];
 
-        // Fallback for "Ordered Product" if Placed Order missing
-        if (!metricIds["Placed Order"]) {
-            const res = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Ordered Product")', { headers: kHeaders });
-            const json = await res.json();
-            if(json.data?.[0]?.id) metricIds["Placed Order"] = json.data[0].id;
-        }
+        if (!salesId) { debugLog.klaviyo.status = "No Sales Metric Found"; return null; }
 
-        if (!metricIds["Placed Order"]) {
-            debugLog.klaviyo.status = "Failed: Sales metric not found";
-            return null;
-        }
-
-        // 2. Helper for Aggregates
-        const fetchMetricAgg = async (metricId, measurements) => {
+        // 2. Fetch Aggregates
+        const getAgg = async (metricId, measures) => {
+            if(!metricId) return { data: { attributes: { data: [] } } };
             const body = {
                 "data": {
                     "type": "metric-aggregate",
                     "attributes": {
                         "metric_id": metricId,
                         "interval": "day",
-                        "measurements": measurements,
+                        "measurements": measures,
                         "filter": [`greater-or-equal(datetime,${startDate}T00:00:00Z)`, `less-than(datetime,${endDate}T23:59:59Z)`],
                         "by": ["$attributed_message"]
                     }
                 }
             };
             const res = await fetch('https://a.klaviyo.com/api/metric-aggregates/', {
-                method: 'POST', headers: { ...kHeaders, 'content-type': 'application/json' },
-                body: JSON.stringify(body)
+                method: 'POST', headers: { ...kHeaders, 'content-type': 'application/json' }, body: JSON.stringify(body)
             });
             return res.json();
         };
 
-        // 3. Fetch Data in Parallel
-        const [salesData, opensData, clicksData, recData] = await Promise.all([
-            fetchMetricAgg(metricIds["Placed Order"], ["count", "sum_value"]),
-            metricIds["Opened Email"] ? fetchMetricAgg(metricIds["Opened Email"], ["count"]) : null,
-            metricIds["Clicked Email"] ? fetchMetricAgg(metricIds["Clicked Email"], ["count"]) : null,
-            metricIds["Received Email"] ? fetchMetricAgg(metricIds["Received Email"], ["count"]) : null
+        const [salesRes, opensRes, clicksRes, recRes] = await Promise.all([
+            getAgg(salesId, ["count", "sum_value"]),
+            getAgg(opensId, ["count"]),
+            getAgg(clicksId, ["count"]),
+            getAgg(recId, ["count"])
         ]);
 
-        if (salesData?.errors) {
-            debugLog.klaviyo.logs.push(`Sales Error: ${JSON.stringify(salesData.errors)}`);
-             // Retry without sum_value if failed
-            const retrySales = await fetchMetricAgg(metricIds["Placed Order"], ["count"]);
-            if(!retrySales.errors) salesData.data = retrySales.data;
-        }
-
+        // 3. Process Data into Stats Map
         const statsMap = {};
         
-        // Process Sales
-        const salesRes = salesData?.data?.attributes?.data || [];
-        salesRes.forEach(r => {
-             const msgId = r.dimensions?.[0];
-             if (!msgId) return;
-             if (!statsMap[msgId]) statsMap[msgId] = { id: msgId, sales: 0, revenue: 0, opens: 0, clicks: 0, rec: 0 };
-             statsMap[msgId].sales = r.measurements.count.reduce((a,b)=>a+b,0);
-             statsMap[msgId].revenue = r.measurements.sum_value ? r.measurements.sum_value.reduce((a,b)=>a+b,0) : 0;
-        });
+        const process = (response, type) => {
+            const data = response?.data?.attributes?.data || [];
+            data.forEach(item => {
+                const msgId = item.dimensions?.[0];
+                if (!msgId) return;
+                if (!statsMap[msgId]) statsMap[msgId] = { id: msgId, sales: 0, revenue: 0, opens: 0, clicks: 0, rec: 0 };
+                
+                const val = item.measurements.count.reduce((a,b)=>a+b,0);
+                if (type === 'sales') {
+                    statsMap[msgId].sales = val;
+                    statsMap[msgId].revenue = item.measurements.sum_value ? item.measurements.sum_value.reduce((a,b)=>a+b,0) : 0;
+                } else {
+                    statsMap[msgId][type] = val;
+                }
+            });
+        };
 
-        // Process Opens
-        const opensRes = opensData?.data?.attributes?.data || [];
-        opensRes.forEach(r => {
-            const msgId = r.dimensions?.[0];
-            if (!msgId) return;
-            if (!statsMap[msgId]) statsMap[msgId] = { id: msgId, sales: 0, revenue: 0, opens: 0, clicks: 0, rec: 0 };
-            statsMap[msgId].opens = r.measurements.count.reduce((a,b)=>a+b,0);
-        });
+        process(salesRes, 'sales');
+        process(opensRes, 'opens');
+        process(clicksRes, 'clicks');
+        process(recRes, 'rec');
 
-        // Process Clicks
-        const clicksRes = clicksData?.data?.attributes?.data || [];
-        clicksRes.forEach(r => {
-            const msgId = r.dimensions?.[0];
-            if (!msgId) return;
-            if (!statsMap[msgId]) statsMap[msgId] = { id: msgId, sales: 0, revenue: 0, opens: 0, clicks: 0, rec: 0 };
-            statsMap[msgId].clicks = r.measurements.count.reduce((a,b)=>a+b,0);
-        });
-        
-        // Process Received (for Denominator)
-        const recRes = recData?.data?.attributes?.data || [];
-        recRes.forEach(r => {
-            const msgId = r.dimensions?.[0];
-            if (!msgId) return;
-            if (!statsMap[msgId]) statsMap[msgId] = { id: msgId, sales: 0, revenue: 0, opens: 0, clicks: 0, rec: 0 };
-            statsMap[msgId].rec = r.measurements.count.reduce((a,b)=>a+b,0);
-        });
-
-        // 4. Resolve Names for Top Revenue Items
-        const topIds = Object.values(statsMap)
+        // 4. RESOLVE NAMES (Flows vs Campaigns)
+        const activeIds = Object.values(statsMap)
+           .filter(x => x.revenue > 0 || x.sales > 0)
            .sort((a,b) => b.revenue - a.revenue)
-           .slice(0, 10)
+           .slice(0, 30) // Increased limit to 30 to catch more flows
            .map(x => x.id);
 
-        await Promise.all(topIds.map(async (id) => {
+        await Promise.all(activeIds.map(async (msgId) => {
              try {
-                 const mRes = await fetch(`https://a.klaviyo.com/api/messages/${id}/?include=campaign`, { headers: kHeaders });
+                 // Include both campaign and flow to see which one owns this message
+                 const mRes = await fetch(`https://a.klaviyo.com/api/messages/${msgId}/?include=campaign,flow`, { headers: kHeaders });
                  const mJson = await mRes.json();
-                 if (mJson.data) {
-                     statsMap[id].name = mJson.data.attributes.name;
-                     // Label Flows vs Campaigns
-                     // If 'included' has 'campaign', it's a campaign. Else it's likely a flow message.
-                     const isCampaign = mJson.included?.some(i => i.type === 'campaign');
-                     statsMap[id].type = isCampaign ? 'Campaign' : 'Flow';
+                 
+                 // Default to message name
+                 let finalName = mJson.data?.attributes?.name || "Unknown";
+                 let type = "Campaign"; // Default
+
+                 if (mJson.included) {
+                     const flow = mJson.included.find(i => i.type === 'flow');
+                     const campaign = mJson.included.find(i => i.type === 'campaign');
+                     
+                     if (flow) {
+                         finalName = flow.attributes.name; // Use Flow Name (e.g. "Welcome Series")
+                         type = "Flow";
+                     } else if (campaign) {
+                         finalName = campaign.attributes.name; // Use Campaign Name
+                         type = "Campaign";
+                     }
                  }
-             } catch(e) {}
+                 
+                 if (statsMap[msgId]) {
+                     statsMap[msgId].name = finalName;
+                     statsMap[msgId].type = type;
+                 }
+             } catch(e) { /* ignore */ }
         }));
 
-        // 5. Final Formatting
-        const campaigns = Object.values(statsMap)
-          .filter(x => x.revenue > 0 || x.sales > 0)
-          .map(x => ({
-             id: x.id,
-             name: x.name || x.id, // Fallback to ID if name fetch failed
-             type: x.type || 'Flow',
-             purchases: x.sales,
-             purchaseConversionValue: x.revenue,
-             openRate: x.rec > 0 ? ((x.opens / x.rec) * 100).toFixed(1) : 0,
-             clickRate: x.rec > 0 ? ((x.clicks / x.rec) * 100).toFixed(1) : 0
-          }));
-
-        // Trend Data (Daily Totals for Chart)
-        // We re-use salesRes for the daily chart trend
-        const dailyTrend = {}; 
-        const dates = salesData?.data?.attributes?.dates || [];
+        // 5. Build Final List
+        // Group by Name to merge different steps of same flow (e.g. Email 1 + Email 2)
+        const nameGroups = {};
         
-        salesRes.forEach(r => {
+        Object.values(statsMap).forEach(item => {
+             if (item.revenue <= 0 && item.sales <= 0) return;
+             
+             // Use resolved name or fallback to ID if lookup failed
+             const name = item.name || item.id;
+             const type = item.type || "Other";
+
+             if (!nameGroups[name]) {
+                 nameGroups[name] = { ...item, name, type };
+             } else {
+                 nameGroups[name].revenue += item.revenue;
+                 nameGroups[name].sales += item.sales;
+                 nameGroups[name].opens += item.opens;
+                 nameGroups[name].clicks += item.clicks;
+                 nameGroups[name].rec += item.rec;
+             }
+        });
+
+        const campaigns = Object.values(nameGroups).map(c => ({
+            id: c.id,
+            name: c.name,
+            type: c.type,
+            amountSpent: 0,
+            ctr: 0,
+            purchases: c.sales,
+            purchaseConversionValue: c.revenue,
+            purchaseRoas: '∞',
+            openRate: c.rec > 0 ? ((c.opens / c.rec) * 100).toFixed(1) : 0,
+            clickRate: c.rec > 0 ? ((c.clicks / c.rec) * 100).toFixed(1) : 0
+        }));
+
+        // Trend Data
+        const dailyTrend = {}; 
+        const dates = salesRes?.data?.attributes?.dates || [];
+        const rawSales = salesRes?.data?.attributes?.data || [];
+        
+        rawSales.forEach(r => {
             r.measurements.sum_value?.forEach((val, idx) => {
                 const date = dates[idx].split('T')[0];
                 if (!dailyTrend[date]) dailyTrend[date] = { rev: 0, count: 0 };
@@ -434,7 +443,6 @@ export async function GET(request) {
              const entry = getOrInitDate(date);
              entry.klaviyo.revenue = val.rev;
              entry.klaviyo.conversions = val.count;
-             // Add to global totals
              entry.revenue += val.rev;
              entry.conversions += val.count;
         });
