@@ -187,37 +187,72 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (SMART METRIC DISCOVERY) ---
+    // --- KLAVIYO (SMART METRIC PROBE) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
 
       try {
-        // 1. Metric Discovery (Updated to be more robust)
+        // 1. Metric Discovery (PROBE METHOD)
         let salesId = null;
         let metricName = "Unknown";
         
-        // Fetch ALL metrics first
+        // Fetch ALL metrics
         let allMetrics = await fetchAllKlaviyoItems('https://a.klaviyo.com/api/metrics/', kHeaders);
         
-        // Priority 1: Exact Name "Placed Order"
-        let candidate = allMetrics.find(m => m.attributes.name === "Placed Order");
+        // Find ALL candidates named "Placed Order"
+        let candidates = allMetrics.filter(m => m.attributes.name === "Placed Order");
+        if (candidates.length === 0) candidates = allMetrics.filter(m => m.attributes.name === "Ordered Product");
         
-        // Priority 2: Exact Name "Ordered Product"
-        if (!candidate) candidate = allMetrics.find(m => m.attributes.name === "Ordered Product");
-        
-        // Priority 3: Contains "Revenue" (Generic fallback)
-        if (!candidate) candidate = allMetrics.find(m => m.attributes.name.toLowerCase().includes("revenue"));
-        
-        if (candidate) { 
-            salesId = candidate.id; 
-            metricName = candidate.attributes.name;
-            debugLog.klaviyo.logs.push(`Found Metric: ${metricName} (${salesId})`);
-        } else {
-            debugLog.klaviyo.status = "Metric Missing"; 
-            debugLog.klaviyo.logs.push("Could not find Placed Order, Ordered Product, or Revenue metric.");
-            return null; 
+        if (candidates.length === 0) {
+             debugLog.klaviyo.logs.push("Fatal: No 'Placed Order' or 'Ordered Product' metric found.");
+             return null;
         }
+
+        debugLog.klaviyo.logs.push(`Found ${candidates.length} candidates for Placed Order.`);
+
+        // PROBE: Check which candidate actually has data in the last 30 days
+        let winningCandidate = candidates[0];
+        let maxCount = -1;
+
+        if (candidates.length > 1) {
+            // Check last 30 days for each candidate
+            const probeStart = new Date();
+            probeStart.setDate(probeStart.getDate() - 30);
+            const probeStartStr = probeStart.toISOString().split('T')[0];
+            const probeEndStr = new Date().toISOString().split('T')[0];
+
+            for (const cand of candidates) {
+                try {
+                    const probeRes = await fetch('https://a.klaviyo.com/api/metric-aggregates/', {
+                        method: 'POST', headers: kHeaders,
+                        body: JSON.stringify({
+                            "data": {
+                                "type": "metric-aggregate",
+                                "attributes": {
+                                    "metric_id": cand.id,
+                                    "interval": "month",
+                                    "measurements": ["count"],
+                                    "filter": [`greater-or-equal(datetime,${probeStartStr}T00:00:00)`,`less-than(datetime,${probeEndStr}T23:59:59)`]
+                                }
+                            }
+                        })
+                    });
+                    const probeJson = await probeRes.json();
+                    const count = probeJson.data?.attributes?.data?.[0]?.measurements?.count?.[0] || 0;
+                    debugLog.klaviyo.logs.push(`Candidate ${cand.id} count: ${count}`);
+                    
+                    if (count > maxCount) {
+                        maxCount = count;
+                        winningCandidate = cand;
+                    }
+                } catch(e) {}
+            }
+        }
+
+        salesId = winningCandidate.id;
+        metricName = winningCandidate.attributes.name;
+        debugLog.klaviyo.logs.push(`WINNER: ${metricName} (${salesId})`);
         
         // 2. Fetch Aggregates & Lists
         const [trendRes, allCampaigns, allFlows] = await Promise.all([
@@ -256,7 +291,7 @@ export async function GET(request) {
                          "type": "campaign-values-report",
                          "attributes": {
                              "timeframe": { "start": `${reportStartStr}T00:00:00`, "end": `${reportEndStr}T23:59:59` },
-                             "statistics": ["conversion_value", "count"], // Focus purely on value
+                             "statistics": ["conversion_value", "count"], 
                              "group_by": ["campaign_id"],
                              "conversion_metric_id": salesId
                          }
@@ -282,10 +317,6 @@ export async function GET(request) {
         const campStats = await campStatsRes.json();
         const flowStats = await flowStatsRes.json();
         
-        // Log raw stats to debug if zero
-        if (campStats.data?.attributes?.results?.length === 0) debugLog.klaviyo.logs.push("Campaign Report returned 0 rows.");
-        if (flowStats.data?.attributes?.results?.length === 0) debugLog.klaviyo.logs.push("Flow Report returned 0 rows.");
-
         // 5. Merge Campaigns (FILTER: Sent)
         const finalCampaigns = [];
         const cStatsMap = {};
