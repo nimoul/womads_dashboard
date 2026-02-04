@@ -201,26 +201,40 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (CORRECTED) ---
+    // --- KLAVIYO (DEEP DIAGNOSTICS) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
 
+      // This object will hold all the data we need to debug the mapping
+      const diagnosticData = {
+          step1_metricFound: null,
+          step2_rawCampaignsSample: [], 
+          step3_mappedMessageIds: [], 
+          step4_revenueDataSample: [],
+          step5_unmappedMessageIds: [],
+          step6_rawFlowsCount: 0
+      };
+
       try {
         // 1. Metric Discovery
         let salesId = null;
+        let metricName = "Unknown";
+        
         let allMetrics = await fetchAllKlaviyoItems('https://a.klaviyo.com/api/metrics/', kHeaders);
         let candidate = allMetrics.find(m => m.attributes.name === "Placed Order");
         if (!candidate) candidate = allMetrics.find(m => m.attributes.name === "Ordered Product");
         
         if (candidate) { 
             salesId = candidate.id; 
+            metricName = candidate.attributes.name;
+            diagnosticData.step1_metricFound = { name: metricName, id: salesId };
+            debugLog.klaviyo.logs.push(`✅ Found Metric: "${metricName}" (ID: ${salesId})`);
         } else {
-            return null; 
+            return { diagnosticData, error: "Metric not found" }; 
         }
         
         // 2. Prepare Payloads
-        // Note: This groups by message, which includes Campaigns AND Flows
         const campaignAggPayload = {
             "data": {
                 "type": "metric-aggregate",
@@ -261,6 +275,12 @@ export async function GET(request) {
         const campAggJson = await campAggRes.json();
         const flowAggJson = await flowAggRes.json();
         
+        // --- DIAGNOSTIC: CAPTURE RAW CAMPAIGNS ---
+        if (allCampaigns && allCampaigns.length > 0) {
+            // Capture the first 3 campaigns completely to check structure
+            diagnosticData.step2_rawCampaignsSample = allCampaigns.slice(0, 3);
+        }
+
         // 4. MAP CAMPAIGNS
         const campaignLookup = {}; // Map<MessageId, CampaignObject>
         const finalCampaigns = [];
@@ -274,25 +294,28 @@ export async function GET(request) {
                     sendDate: c.attributes.send_time || c.attributes.scheduled_at || c.attributes.updated_at,
                     purchases: 0,
                     purchaseConversionValue: 0,
+                    matchedMessageIds: [] // Debugging helper
                 };
                 
-                // Add to final list
                 finalCampaigns.push(campaignObj);
 
                 // Map all messages in this campaign to this object
                 if (c.relationships && c.relationships['campaign-messages']?.data) {
                     c.relationships['campaign-messages'].data.forEach(msgRef => {
                         campaignLookup[msgRef.id] = campaignObj;
+                        diagnosticData.step3_mappedMessageIds.push({ msgId: msgRef.id, campName: c.attributes.name });
                     });
                 }
             });
         }
 
         // 5. PROCESS REVENUE & LINK TO CAMPAIGNS
-        // We track which message IDs are actual campaigns to use in the Trend calculation later
         const validCampaignMessageIds = new Set();
 
         if (campAggJson.data?.attributes?.data) {
+            // Capture first few rows of revenue data
+            diagnosticData.step4_revenueDataSample = campAggJson.data.attributes.data.slice(0, 5);
+
             campAggJson.data.attributes.data.forEach(group => {
                 const messageId = group.dimensions[0];
                 const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
@@ -304,16 +327,24 @@ export async function GET(request) {
                         // Found a match! Add stats to the existing campaign object
                         matchedCampaign.purchases += totalCount;
                         matchedCampaign.purchaseConversionValue += totalRev;
+                        matchedCampaign.matchedMessageIds.push(messageId);
                         validCampaignMessageIds.add(messageId);
-                    } 
-                    // FIX: Removed the 'else' block here. 
-                    // If it's not in the lookup, it's a Flow Message (or drafted/deleted), 
-                    // so we ignore it to prevent "Unmapped Item" clutter and double counting.
+                    } else {
+                        // Log unmapped IDs that have revenue
+                        if (messageId && messageId !== "") {
+                            diagnosticData.step5_unmappedMessageIds.push({ 
+                                id: messageId, 
+                                rev: totalRev,
+                                likelyFlow: true 
+                            });
+                        }
+                    }
                 }
             });
         }
 
         // 6. PROCESS FLOWS
+        diagnosticData.step6_rawFlowsCount = allFlows ? allFlows.length : 0;
         const flowStatsMap = {};
         if (flowAggJson.data?.attributes?.data) {
             flowAggJson.data.attributes.data.forEach(group => {
@@ -328,7 +359,6 @@ export async function GET(request) {
             allFlows.forEach(f => {
                 if (f.attributes.status?.toLowerCase() === 'live') {
                     const stats = flowStatsMap[f.id] || { rev: 0, count: 0 };
-                    // Only show flows with activity or that are live
                     if (stats.count > 0 || f.attributes.status === 'live') {
                         finalFlows.push({
                             id: f.id,
@@ -343,15 +373,14 @@ export async function GET(request) {
             });
         }
 
-        // 7. PROCESS TREND (FIXED DOUBLE COUNTING)
+        // 7. PROCESS TREND
         const dailyTrend = {};
         if (campAggJson.data?.attributes?.dates) {
             const dates = campAggJson.data.attributes.dates;
             
-            // Campaign Revenue ONLY (Filter by Valid IDs)
+            // Campaign Revenue (STRICT FILTER)
             campAggJson.data.attributes.data.forEach(item => {
                  const messageId = item.dimensions[0];
-                 // CRITICAL FIX: Only add to trend if we confirmed this Message ID belongs to a Campaign
                  if (validCampaignMessageIds.has(messageId)) {
                      item.measurements.sum_value.forEach((val, idx) => {
                          const dateKey = dates[idx].split('T')[0];
@@ -362,7 +391,7 @@ export async function GET(request) {
                  }
             });
 
-            // Flow Revenue (Safe to add all, as these are definitely flows)
+            // Flow Revenue
             if (flowAggJson.data?.attributes?.data) {
                 flowAggJson.data.attributes.data.forEach(item => {
                       item.measurements.sum_value.forEach((val, idx) => {
@@ -375,17 +404,16 @@ export async function GET(request) {
             }
         }
 
-        // Sort: Revenue first
         finalCampaigns.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
         finalFlows.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
         debugLog.klaviyo.status = 'Success';
-        return { trend: dailyTrend, campaigns: finalCampaigns, flows: finalFlows };
+        return { trend: dailyTrend, campaigns: finalCampaigns, flows: finalFlows, diagnosticData };
 
       } catch (e) { 
         debugLog.klaviyo.status = 'Error'; 
         debugLog.klaviyo.logs.push(e.message);
-        return null; 
+        return { diagnosticData: { error: e.message } }; 
       }
     })()
   ]);
@@ -397,6 +425,7 @@ export async function GET(request) {
   let pinterestCampaigns = [];
   let klaviyoCampaigns = [];
   let klaviyoFlows = [];
+  let klaviyoDiagnostics = {};
   
   let source = (fbData || googleData || pinterestData || klaviyoData) ? 'real' : 'mock';
 
@@ -474,6 +503,7 @@ export async function GET(request) {
     if (klaviyoData && klaviyoData.trend) {
         klaviyoCampaigns = klaviyoData.campaigns || [];
         klaviyoFlows = klaviyoData.flows || [];
+        klaviyoDiagnostics = klaviyoData.diagnosticData || {}; // Pass diagnostics
         
         Object.entries(klaviyoData.trend).forEach(([date, val]) => {
              const entry = getOrInitDate(date);
@@ -496,6 +526,17 @@ export async function GET(request) {
   }
 
   return NextResponse.json({
-    source, debug: debugLog, trend: finalTrend, campaigns: { facebook: fbCampaigns, google: googleCampaigns, pinterest: pinterestCampaigns, klaviyoCampaigns, klaviyoFlows }, dateRange: { start: startDate, end: endDate }
+    source, 
+    debug: debugLog, 
+    trend: finalTrend, 
+    campaigns: { 
+        facebook: fbCampaigns, 
+        google: googleCampaigns, 
+        pinterest: pinterestCampaigns, 
+        klaviyoCampaigns, 
+        klaviyoFlows,
+        klaviyoDiagnostics // <--- IMPORTANT: Passing this to frontend
+    }, 
+    dateRange: { start: startDate, end: endDate }
   });
 }
