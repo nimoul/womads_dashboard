@@ -260,7 +260,7 @@ export async function GET(request) {
         // 3. Fetch Data
         // IMPORTANT: We MUST fetch campaigns with `include=campaign_messages` to link the data back to the campaign name
         const [allCampaigns, allFlows, campAggRes, flowAggRes] = await Promise.all([
-             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,\'email\')&include=campaign_messages&fields[campaign]=name,status,send_time,scheduled_at', kHeaders),
+             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?include=campaign_messages&sort=-send_time&fields[campaign]=name,status,send_time,scheduled_at', kHeaders),
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders),
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(campaignAggPayload) }),
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(flowAggPayload) })
