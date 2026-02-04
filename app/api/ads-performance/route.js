@@ -210,7 +210,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-// --- KLAVIYO (BARE METAL STRATEGY - FIXED) ---
+// --- KLAVIYO (FIXED: CHANNEL FILTERS + RELATIONSHIP MAPPING) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 
@@ -223,13 +223,12 @@ export async function GET(request) {
       const diagnosticData = {
           step1_metricFound: null,
           step2_campaignsCount: 0,
-          step3_messagesCount: 0,
-          step4_mappedCount: 0,
+          step3_mappedCount: 0,
           errors: [] 
       };
 
       try {
-        // 1. Metric Discovery (Placed Order or Ordered Product)
+        // 1. Metric Discovery
         let salesId = null;
         let allMetrics = await fetchAllKlaviyoItems('https://a.klaviyo.com/api/metrics/', kHeaders, debugLog.klaviyo.logs);
         let candidate = allMetrics.find(m => m.attributes.name === "Placed Order");
@@ -242,8 +241,8 @@ export async function GET(request) {
             return { diagnosticData, error: "Metric not found" }; 
         }
         
-        // 2. Prepare Payloads for Aggregates
-        // We group by "$attributed_message" because Klaviyo tracks revenue per message, not per campaign ID directly.
+        // 2. Prepare Payloads (Aggregates)
+        // Group by "$attributed_message" is correct for Campaigns
         const campaignAggPayload = {
             "data": {
                 "type": "metric-aggregate",
@@ -271,26 +270,23 @@ export async function GET(request) {
         };
 
         // 3. FETCH DATA 
-        // FIX: Added specific fields params to ensure we get Name and Status
-        const [allCampaigns, allMessages, allFlows, campAggRes, flowAggRes] = await Promise.all([
-             // A. Campaigns: Explicitly ask for name, status, send_time, scheduled_at
+        // FIX: Split Campaigns into Email & SMS, and use include=campaign_messages to get the IDs
+        const fieldsParam = 'fields[campaign]=name,status,send_time,scheduled_at,updated_at';
+        const includeParam = 'include=campaign_messages';
+        
+        const [emailCampaigns, smsCampaigns, allFlows, campAggRes, flowAggRes] = await Promise.all([
+             // A. Email Campaigns
              fetchAllKlaviyoItems(
-                'https://a.klaviyo.com/api/campaigns/?fields[campaign]=name,status,send_time,scheduled_at,updated_at', 
-                kHeaders, 
-                debugLog.klaviyo.logs
+                `https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,'email')&${fieldsParam}&${includeParam}`, 
+                kHeaders, debugLog.klaviyo.logs
              ),
-             // B. Messages: Explicitly include campaign relationship so we can map Message -> Campaign
+             // B. SMS Campaigns
              fetchAllKlaviyoItems(
-                'https://a.klaviyo.com/api/campaign-messages/?include=campaign', 
-                kHeaders, 
-                debugLog.klaviyo.logs
+                `https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,'sms')&${fieldsParam}&${includeParam}`, 
+                kHeaders, debugLog.klaviyo.logs
              ),
              // C. Flows
-             fetchAllKlaviyoItems(
-                'https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', 
-                kHeaders, 
-                debugLog.klaviyo.logs
-             ),
+             fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders, debugLog.klaviyo.logs),
              // D. Aggregates
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(campaignAggPayload) }),
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(flowAggPayload) })
@@ -299,39 +295,37 @@ export async function GET(request) {
         const campAggJson = await campAggRes.json();
         const flowAggJson = await flowAggRes.json();
         
-        diagnosticData.step2_campaignsCount = allCampaigns ? allCampaigns.length : 0;
-        diagnosticData.step3_messagesCount = allMessages ? allMessages.length : 0;
+        // Merge Campaigns
+        const allCampaigns = [...(emailCampaigns || []), ...(smsCampaigns || [])];
+        diagnosticData.step2_campaignsCount = allCampaigns.length;
 
         // 4. MAP DATA
-        // A. Map CampaignID -> CampaignObject (The "Master List")
-        const campaignMap = {}; 
+        const campaignMap = {}; // ID -> Campaign Object
+        const messageToCampaignMap = {}; // MessageID -> Campaign Object
+
         if (allCampaigns) {
             allCampaigns.forEach(c => {
-                // Formatting Status to be Title Case for UI
+                // 1. Create Master Campaign Object
                 let rawStatus = c.attributes.status || 'Unknown';
                 let formattedStatus = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase();
 
-                campaignMap[c.id] = {
+                const campObj = {
                     id: c.id,
                     name: c.attributes.name,
-                    status: formattedStatus, // e.g., "Sent", "Draft", "Sending"
-                    // Prioritize send_time, fall back to scheduled, then updated
+                    status: formattedStatus,
                     sendDate: c.attributes.send_time || c.attributes.scheduled_at || c.attributes.updated_at,
                     purchases: 0,
                     purchaseConversionValue: 0,
                 };
-            });
-        }
+                
+                campaignMap[c.id] = campObj;
 
-        // B. Map MessageID -> CampaignObject
-        // This is the bridge. Aggregates give us MessageID. We use this map to find the CampaignID.
-        const messageToCampaignMap = {}; 
-        if (allMessages) {
-            allMessages.forEach(msg => {
-                // The relationship ID is inside relationships.campaign.data.id
-                const parentId = msg.relationships?.campaign?.data?.id;
-                if (parentId && campaignMap[parentId]) {
-                    messageToCampaignMap[msg.id] = campaignMap[parentId];
+                // 2. Map Message IDs to this Campaign
+                // The include=campaign_messages ensures this relationship data exists
+                if (c.relationships && c.relationships.campaign_messages && c.relationships.campaign_messages.data) {
+                    c.relationships.campaign_messages.data.forEach(msgRef => {
+                        messageToCampaignMap[msgRef.id] = campObj;
+                    });
                 }
             });
         }
@@ -348,24 +342,23 @@ export async function GET(request) {
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
 
                 if (totalRev > 0 || totalCount > 0) {
-                    // Use the Bridge Map
+                    // LINK REVENUE TO CAMPAIGN
                     const matchedCampaign = messageToCampaignMap[messageId];
                     
                     if (matchedCampaign) {
-                        // MATCH FOUND: Add stats to the Campaign Object
                         matchedCampaign.purchases += totalCount;
                         matchedCampaign.purchaseConversionValue += totalRev;
                         
                         validCampaignMessageIds.add(messageId);
                         processedCampaignIds.add(matchedCampaign.id);
-                        diagnosticData.step4_mappedCount++;
+                        diagnosticData.step3_mappedCount++;
                     } else {
-                        // UNMAPPED: If we have revenue but no matching campaign (deleted campaign? old data?)
+                        // Handle Unmapped
                         if (messageId && messageId.length === 26) { 
                              finalCampaignsList.push({
                                 id: messageId,
                                 name: `Unmapped Campaign (${messageId.substring(0,6)}...)`,
-                                status: 'Archived/Unknown',
+                                status: 'Archived',
                                 sendDate: new Date().toISOString(),
                                 purchases: totalCount,
                                 purchaseConversionValue: totalRev,
@@ -378,25 +371,16 @@ export async function GET(request) {
         }
 
         // 6. BUILD FINAL LIST
-        // We want to show:
-        // 1. Campaigns that have revenue (already in processedCampaignIds)
-        // 2. Campaigns that are "Sent" recently, even if they have 0 revenue yet
         Object.values(campaignMap).forEach(c => {
-            // Include if it has revenue OR if it was Sent/Sending (don't show Drafts in analytics usually)
+            // Show if it has revenue OR if it was recently sent/sending
             if (processedCampaignIds.has(c.id) || c.status === 'Sent' || c.status === 'Sending') {
-                // If it was already processed via revenue loop, it's already updated.
-                // If not, it's added here with 0 revenue.
-                // We check existing push to avoid duplicates if you prefer, 
-                // but since finalCampaignsList only has "Unmapped" so far, we can push distinct objects.
-                
-                // Check if already pushed (Unmapped ones are distinct objects, mapped ones are references)
                 if (!finalCampaignsList.includes(c)) {
                      finalCampaignsList.push(c);
                 }
             }
         });
 
-        // 7. PROCESS FLOWS (Standard Logic)
+        // 7. PROCESS FLOWS
         const flowStatsMap = {};
         if (flowAggJson.data?.attributes?.data) {
             flowAggJson.data.attributes.data.forEach(group => {
@@ -409,14 +393,13 @@ export async function GET(request) {
         const finalFlows = [];
         if(allFlows) {
             allFlows.forEach(f => {
-                const fStatus = f.attributes.status || 'Draft'; // Default if missing
-                // Only show Live flows or flows with revenue
+                const fStatus = f.attributes.status || 'Draft';
                 if (fStatus.toLowerCase() === 'live' || flowStatsMap[f.id]) {
                     const stats = flowStatsMap[f.id] || { rev: 0, count: 0 };
                     finalFlows.push({
                         id: f.id,
                         name: f.attributes.name,
-                        status: 'Live', // Usually normalized to Live
+                        status: 'Live',
                         updated: f.attributes.updated,
                         purchases: stats.count, 
                         purchaseConversionValue: stats.rev
@@ -433,7 +416,6 @@ export async function GET(request) {
             // Campaign Revenue
             campAggJson.data.attributes.data.forEach(item => {
                  const messageId = item.dimensions[0];
-                 // Security check: Only map if it's a valid message ID
                  if (validCampaignMessageIds.has(messageId) || (messageId && messageId.length === 26)) {
                      item.measurements.sum_value.forEach((val, idx) => {
                          const dateKey = dates[idx].split('T')[0];
@@ -457,7 +439,6 @@ export async function GET(request) {
             }
         }
 
-        // Sort by Revenue High -> Low
         finalCampaignsList.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
         finalFlows.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
