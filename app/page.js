@@ -455,6 +455,26 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   );
 };
 
+const CustomChartTooltip = ({ active, payload, label, theme }) => {
+  if (!active || !payload) return null;
+  const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
+  
+  return (
+    <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
+      <p className="mb-2 font-semibold text-sm">{label}</p>
+      {payload.map((entry, idx) => (
+        <div key={idx} className="flex items-center gap-2 text-xs mb-1">
+          <span className="w-2 h-2 rounded-full" style={{backgroundColor: entry.color}}></span>
+          <span className="capitalize">{entry.name}:</span>
+          <span className="font-mono font-bold">
+            {entry.name === 'ROAS' ? `${entry.value}x` : entry.name === 'Purchases' ? entry.value : formatCurrency(entry.value)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
 export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
