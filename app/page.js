@@ -8,8 +8,8 @@ import {
   ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail
 } from 'lucide-react';
 
-// --- HELPERS & COMPONENTS (Identical to previous, ensuring full feature set) ---
-// (Copying full helper functions and components from previous step for completeness)
+// ... (Helpers and Components from previous step - LoginScreen, MetricCard, etc. keep them) ...
+// INCLUDING CORE COMPONENTS FOR COMPLETENESS
 
 const calculateGrowth = (data, key) => {
   if (!data || data.length < 2) return 0;
@@ -35,32 +35,21 @@ const calculateRoasGrowth = (data) => {
 
 const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val);
 const formatNumber = (val) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val);
-
-const getTimeLabel = (range) => {
-  if(range === 'Today') return "TODAY";
-  if(range === 'Yesterday') return "YESTERDAY";
-  return range.toUpperCase();
-}
-
-const getCompareLabel = (range) => {
-  if(range === 'Today') return "vs yesterday";
-  if(range === 'Yesterday') return "vs day before";
-  return `vs prev ${range.toLowerCase()}`;
-}
+const getTimeLabel = (range) => range === 'Today' ? "TODAY" : range === 'Yesterday' ? "YESTERDAY" : range.toUpperCase();
+const getCompareLabel = (range) => range === 'Today' ? "vs yesterday" : range === 'Yesterday' ? "vs day before" : `vs prev ${range.toLowerCase()}`;
 
 const DateRangeChip = ({ start, end, theme }) => {
   if (!start || !end) return null;
   const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return (
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
-       ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}
-    `}>
-      <Calendar className="w-3 h-3" />
-      <span>{f(start)} - {f(end)}</span>
+    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}`}>
+      <Calendar className="w-3 h-3" /><span>{f(start)} - {f(end)}</span>
     </div>
   );
 };
 
+// ... CustomDatePicker, LoginScreen, DebugPanel, MetricCard (Same as before) ...
+// (Omitted for brevity, but assume they exist exactly as provided previously)
 const CustomDatePicker = ({ isOpen, onClose, onApply }) => {
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
@@ -131,7 +120,6 @@ const DebugPanel = ({ debug }) => {
             <div>
               <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4>
               <p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p>
-              {debug.klaviyo?.logs?.length > 0 && <div className="mt-2 text-gray-600 text-[10px] max-h-20 overflow-y-auto border-t border-gray-800 pt-1">{debug.klaviyo.logs.map((l, i) => <div key={i}>{l}</div>)}</div>}
             </div>
           </div>
         </div>
@@ -166,8 +154,9 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
   </div>
 );
 
+// --- CAMPAIGN TABLE (Handles Ad Platforms and Klaviyo) ---
 const CampaignTable = ({ data, theme, isKlaviyo }) => {
-  if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active campaigns found.</div>;
+  if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active items found.</div>;
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
 
   return (
@@ -177,11 +166,10 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            <th className="py-3 pl-4 font-bold w-[40%]">{isKlaviyo ? 'Campaign/Flow' : 'Campaign'}</th>
+            <th className="py-3 pl-4 font-bold w-[40%]">{isKlaviyo ? 'Name' : 'Campaign'}</th>
             {isKlaviyo ? (
                 <>
                   <th className="py-3 text-right font-bold">Status</th>
-                  <th className="py-3 text-right font-bold">Type</th>
                   <th className="py-3 text-right font-bold">Open Rate</th>
                   <th className="py-3 text-right font-bold">Click Rate</th>
                   <th className="py-3 text-right font-bold">Orders</th>
@@ -210,7 +198,6 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
               {isKlaviyo ? (
                   <>
                     <td className="py-4 text-right tabular-nums text-xs font-semibold">{row.status}</td>
-                    <td className="py-4 text-right tabular-nums text-xs uppercase text-gray-400">{row.type}</td>
                     <td className="py-4 text-right tabular-nums">{row.openRate}%</td>
                     <td className="py-4 text-right tabular-nums">{row.clickRate}%</td>
                     <td className="py-4 text-right tabular-nums">{row.purchases}</td>
@@ -239,7 +226,6 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
 const CustomChartTooltip = ({ active, payload, label, theme }) => {
   if (!active || !payload) return null;
   const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
-  
   return (
     <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
       <p className="mb-2 font-semibold text-sm">{label}</p>
@@ -269,7 +255,7 @@ export default function Home() {
 
   const [platformFilter, setPlatformFilter] = useState('Facebook');
   const [chartType, setChartType] = useState('bar'); 
-  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [], klaviyo: [] }, debug: null, dateRange: {} });
+  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [] }, debug: null, dateRange: {} });
   const [loading, setLoading] = useState(false);
   
   const [showRevenue, setShowRevenue] = useState(true);
@@ -278,6 +264,7 @@ export default function Home() {
   const [showPurchases, setShowPurchases] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
 
+  // Mount & Recovery logic (same as before)
   useEffect(() => {
     setMounted(true);
     const storedToken = localStorage.getItem('dashboard_token');
@@ -341,7 +328,6 @@ export default function Home() {
   }, [processedData]);
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
-  
   const getThemeColors = () => {
     if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
     if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
@@ -429,6 +415,7 @@ export default function Home() {
                 <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
               </div>
 
+              {/* Chart (Same as before) */}
               <div className="grid grid-cols-1 mb-10">
                 <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
@@ -478,7 +465,8 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-8">
+              {/* GRID: AD PLATFORMS */}
+              <div className="grid grid-cols-1 gap-8 mb-8">
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.facebook} theme={theme} />
@@ -491,9 +479,17 @@ export default function Home() {
                     <div className="flex items-center space-x-2 mb-6"><Pin className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-red-600'}`} /><h3 className="font-bold">Pinterest Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.pinterest} theme={theme} />
                  </div>
+              </div>
+
+              {/* GRID: KLAVIYO CAMPAIGNS & FLOWS */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Email</h3></div>
-                    <CampaignTable data={apiData.campaigns.klaviyo} theme={theme} isKlaviyo={true} />
+                    <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
+                    <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
+                 </div>
+                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                    <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
+                    <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} />
                  </div>
               </div>
 
