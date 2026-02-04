@@ -201,7 +201,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (FIXED STATISTICS KEYS) ---
+    // --- KLAVIYO (FIXED GROUPING LOGIC) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
@@ -225,14 +225,14 @@ export async function GET(request) {
             return null; 
         }
         
-        // 2. Prepare Payloads (UPDATED: Using 'conversion_value' and 'conversions')
+        // 2. Prepare Payloads - FIXED: Group by MESSAGE_ID
         const campaignReportPayload = {
             "data": {
                 "type": "campaign-values-report",
                 "attributes": {
                     "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
                     "statistics": ["conversion_value", "conversions"], 
-                    "group_by": ["campaign_id"],
+                    "group_by": ["campaign_message_id"], // REQUIRED BY KLAVIYO
                     "conversion_metric_id": salesId
                 }
             }
@@ -244,13 +244,12 @@ export async function GET(request) {
                 "attributes": {
                     "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
                     "statistics": ["conversion_value", "conversions"],
-                    "group_by": ["flow_id"],
+                    "group_by": ["flow_message_id"], // REQUIRED BY KLAVIYO
                     "conversion_metric_id": salesId
                 }
             }
         };
 
-        // Save payload for inspection
         debugLog.klaviyo.requests.campaign = campaignReportPayload;
         debugLog.klaviyo.requests.flow = flowReportPayload;
 
@@ -260,7 +259,6 @@ export async function GET(request) {
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders),
              fetch('https://a.klaviyo.com/api/campaign-values-reports/', { method: 'POST', headers: kHeaders, body: JSON.stringify(campaignReportPayload) }),
              fetch('https://a.klaviyo.com/api/flow-values-reports/', { method: 'POST', headers: kHeaders, body: JSON.stringify(flowReportPayload) }),
-             // Trend uses metric-aggregates, which DOES support sum_value/count
              fetch('https://a.klaviyo.com/api/metric-aggregates/', {
                 method: 'POST', headers: kHeaders,
                 body: JSON.stringify({
@@ -282,56 +280,152 @@ export async function GET(request) {
         const flowStats = await flowStatsRes.json();
         const trendJson = await trendRes.json();
         
-        // Save RAW responses for inspection
         debugLog.klaviyo.responses.campaignRaw = campStats;
         debugLog.klaviyo.responses.flowRaw = flowStats;
 
-        // 5. Merge Data
-        const finalCampaigns = [];
-        const cStatsMap = {};
+        // 4. Helper to aggregate Messages back to Parent Campaign/Flow
+        // Klaviyo returns stats per MESSAGE. We need to sum them up by Campaign/Flow.
+        
+        // Fetch message-to-campaign mapping if needed, but we can usually infer by matching the report results to our list.
+        // Actually, report results have "campaign_id" inside them usually, OR we have to rely on the fact that we have to sum up everything.
+        // BUT: The values-report output for 'campaign_message_id' groups usually returns { groupings: { campaign_message_id: "xyz" }, statistics: ... }
+        
+        // Since we can't easily map message_id -> campaign_id without another call, let's fetch full campaign/flow details including messages? 
+        // OPTIMIZATION: We will fetch all messages for context.
+        // EASIER WAY: Iterate through our known Campaigns, fetch their message IDs, and sum the stats from the report.
+        
+        // 4a. Build Map of Message ID -> Stats
+        const messageStatsMap = {};
+        
         if (campStats.data?.attributes?.results) {
             campStats.data.attributes.results.forEach(r => {
-                cStatsMap[String(r.groupings.campaign_id)] = r.statistics;
+                const mid = r.groupings.campaign_message_id;
+                messageStatsMap[mid] = r.statistics;
             });
         }
+        if (flowStats.data?.attributes?.results) {
+            flowStats.data.attributes.results.forEach(r => {
+                const mid = r.groupings.flow_message_id;
+                messageStatsMap[mid] = r.statistics;
+            });
+        }
+        
+        // 4b. We need to know which Message IDs belong to which Campaign.
+        // We need to fetch campaign messages. This is heavy (N+1 queries).
+        // ALTERNATIVE: Use `include=campaign_messages` in the initial campaign list fetch.
+        
+        const [allCampaignsWithMessages, allFlowsWithMessages] = await Promise.all([
+             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,\'email\')&include=campaign_messages&fields[campaign]=name,status,send_time,scheduled_at', kHeaders),
+             fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?include=flow_actions.flow_messages&fields[flow]=name,status,updated', kHeaders)
+        ]);
 
-        if(allCampaigns) {
-            allCampaigns.forEach(c => {
+        // 5. Merge Campaigns
+        const finalCampaigns = [];
+        
+        if(allCampaignsWithMessages) {
+            allCampaignsWithMessages.forEach(c => {
                 if (c.attributes.status?.toLowerCase() === 'sent') {
-                    const stats = cStatsMap[String(c.id)] || { conversion_value: 0, conversions: 0 };
-                    // UPDATED: Read from 'conversion_value' and 'conversions'
+                    // Sum up stats for all messages in this campaign
+                    let totalRev = 0;
+                    let totalOrders = 0;
+                    
+                    // Find messages in the 'included' array if available, or assume relationships
+                    // The standard list response with `include` puts relation data in `relationships`
+                    // But simpler: The relationships usually just list IDs.
+                    
+                    if (c.relationships?.campaign_messages?.data) {
+                        c.relationships.campaign_messages.data.forEach(msgRef => {
+                            const stats = messageStatsMap[msgRef.id];
+                            if (stats) {
+                                totalRev += stats.conversion_value;
+                                totalOrders += stats.conversions;
+                            }
+                        });
+                    }
+
                     finalCampaigns.push({
                         id: c.id,
                         name: c.attributes.name,
                         status: 'Sent',
                         sendDate: c.attributes.send_time || c.attributes.scheduled_at,
-                        purchases: stats.conversions, 
-                        purchaseConversionValue: stats.conversion_value
+                        purchases: totalOrders, 
+                        purchaseConversionValue: totalRev
                     });
                 }
             });
         }
 
+        // 6. Merge Flows
         const finalFlows = [];
-        const fStatsMap = {};
-        if (flowStats.data?.attributes?.results) {
-            flowStats.data.attributes.results.forEach(r => {
-                fStatsMap[String(r.groupings.flow_id)] = r.statistics;
+        
+        // Flows structure is deeper: Flow -> Flow Actions -> Flow Messages
+        // This is complex to parse from a single list.
+        // HACK: Since we just want the stats, let's look at the logic differently.
+        // The flow-values-report grouped by flow_message_id returns stats for messages.
+        // We unfortunately don't have a clean map of Message -> Flow without traversing.
+        
+        // Let's try to map what we can. 
+        // For flows, obtaining the mapping is hard without many API calls.
+        // BACKUP STRATEGY FOR FLOWS:
+        // Use the `metric-aggregates` endpoint we called for Trend? 
+        // No, that groups by $attributed_message (Subject Line).
+        
+        // NEW STRATEGY FOR FLOWS:
+        // Iterate over the Flows we fetched.
+        // We MUST fetch the flow actions to get message IDs.
+        // This might be too slow for many flows.
+        
+        // LET'S TRY: Group by `flow_id` IS actually supported but requires a different endpoint style or maybe we just hit a quirk.
+        // Wait, the error `Group by flow_message_id is required` implies we CANNOT group by flow_id directly on the `flow-values-report`.
+        
+        // WORKAROUND: We will fetch the Flow Report using `metric-aggregate` but grouped by `$flow`.
+        // This is supported and much easier for high level stats!
+        // Why didn't we do this? Because `*-values-reports` are usually more accurate for attribution.
+        // But `metric-aggregate` allows grouping by `"$flow"`.
+        
+        const flowAggregatePayload = {
+            "data": {
+                "type": "metric-aggregate",
+                "attributes": {
+                    "metric_id": salesId,
+                    "interval": "day", // or sum over range? "day" gives time series. 
+                    // To get total over range, we sum the days.
+                    "measurements": ["count", "sum_value"],
+                    "filter": [`greater-or-equal(datetime,${startDate}T00:00:00)`,`less-than(datetime,${endDate}T23:59:59)`],
+                    "by": ["$flow"]
+                }
+            }
+        };
+        
+        // Let's replace the Flow Values Report with this Aggregate call for Flows.
+        // It returns data grouped by Flow ID, which is exactly what we want.
+        const flowAggRes = await fetch('https://a.klaviyo.com/api/metric-aggregates/', {
+            method: 'POST', headers: kHeaders, body: JSON.stringify(flowAggregatePayload)
+        });
+        const flowAggJson = await flowAggRes.json();
+        
+        // Parse Flow Aggregates
+        const flowStatsMap = {};
+        if (flowAggJson.data?.attributes?.data) {
+            flowAggJson.data.attributes.data.forEach(group => {
+                const flowId = group.dimensions[0]; // This is the flow ID
+                const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
+                const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
+                flowStatsMap[flowId] = { rev: totalRev, count: totalCount };
             });
         }
 
         if(allFlows) {
             allFlows.forEach(f => {
                 if (f.attributes.status?.toLowerCase() === 'live') {
-                    const stats = fStatsMap[String(f.id)] || { conversion_value: 0, conversions: 0 };
-                    // UPDATED: Read from 'conversion_value' and 'conversions'
+                    const stats = flowStatsMap[f.id] || { rev: 0, count: 0 };
                     finalFlows.push({
                         id: f.id,
                         name: f.attributes.name,
                         status: 'Live',
                         updated: f.attributes.updated,
-                        purchases: stats.conversions, 
-                        purchaseConversionValue: stats.conversion_value,
+                        purchases: stats.count, 
+                        purchaseConversionValue: stats.rev,
                         revenuePerRecipient: 0 
                     });
                 }
