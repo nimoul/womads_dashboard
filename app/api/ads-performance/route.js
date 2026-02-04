@@ -117,6 +117,8 @@ export async function GET(request) {
 
   const { searchParams } = new URL(request.url);
   const debugCampaignId = searchParams.get('debug_campaign_id');
+  
+  // FIX: Define klaviyoKey ONCE at the top so it's available for both modes
   const klaviyoKey = process.env.KLAVIYO_API_KEY?.trim();
 
   // ==========================================
@@ -247,7 +249,8 @@ export async function GET(request) {
   const gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, ''); 
   const pinToken = process.env.PINTEREST_ACCESS_TOKEN?.trim();
   const pinAdAccountId = process.env.PINTEREST_AD_ACCOUNT_ID?.trim();
-  const klaviyoKey = process.env.KLAVIYO_API_KEY?.trim();
+  
+  // FIX: REMOVED duplicate 'klaviyoKey' declaration here. It uses the one from line 85.
 
   debugLog.env = { fb: !!fbToken, google: !!gDevToken, pinterest: !!pinToken, klaviyo: !!klaviyoKey };
 
