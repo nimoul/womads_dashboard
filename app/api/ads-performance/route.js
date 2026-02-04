@@ -26,7 +26,7 @@ const getDateRange = (range, customStart, customEnd) => {
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
   }
-  // CHANGED: Use America/New_York
+  // CHANGED: Use America/New_York (EST)
   const estString = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const anchor = new Date(estString);
   const formatDate = (date) => date.toISOString().split('T')[0];
@@ -254,21 +254,45 @@ export async function GET(request) {
   debugLog.env = { fb: !!fbToken, google: !!gDevToken, pinterest: !!pinToken, klaviyo: !!klaviyoKey };
 
   const [fbData, googleData, pinterestData, klaviyoData] = await Promise.all([
-    // FACEBOOK
+    // FACEBOOK (SPLIT CALL FIX)
     (async () => {
       if (!fbToken || !fbId) return null;
       try {
         const timeRangeJSON = JSON.stringify({ since: startDate, until: endDate });
-        const url = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=account&time_increment=1&time_range=${timeRangeJSON}&limit=1000&fields=spend,action_values,actions&access_token=${fbToken}`;
-        const res = await fetch(url);
-        const json = await res.json();
-        if (json.error) { debugLog.facebook.status = json.error.message; return null; }
-        // CHANGED: Added effective_status to fields
-        const campUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_range=${timeRangeJSON}&limit=1000&fields=campaign_name,effective_status,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
-        const campRes = await fetch(campUrl);
+        
+        // 1. Fetch Insights (Metrics) - Removed effective_status to fix crash
+        const insightsUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_increment=1&time_range=${timeRangeJSON}&limit=1000&fields=spend,action_values,actions&access_token=${fbToken}`;
+        const campInsightsUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_range=${timeRangeJSON}&limit=1000&fields=campaign_id,campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
+        
+        // 2. Fetch Campaigns (Status) - Separate call
+        const campStatusUrl = `https://graph.facebook.com/v19.0/act_${fbId}/campaigns?fields=id,effective_status&limit=1000&access_token=${fbToken}`;
+
+        const [trendRes, campRes, statusRes] = await Promise.all([
+            fetch(insightsUrl),
+            fetch(campInsightsUrl),
+            fetch(campStatusUrl)
+        ]);
+
+        const trendJson = await trendRes.json();
         const campJson = await campRes.json();
+        const statusJson = await statusRes.json();
+
+        if (trendJson.error) { debugLog.facebook.status = trendJson.error.message; return null; }
+
+        // 3. Map Status
+        const statusMap = {};
+        if (statusJson.data) {
+            statusJson.data.forEach(c => statusMap[c.id] = c.effective_status);
+        }
+
+        // 4. Merge Status into Campaigns Data
+        const mergedCampaigns = (campJson.data || []).map(c => ({
+            ...c,
+            effective_status: statusMap[c.campaign_id] || 'Unknown'
+        }));
+
         debugLog.facebook.status = 'Success';
-        return { trend: json.data || [], campaigns: campJson.data || [] };
+        return { trend: trendJson.data || [], campaigns: mergedCampaigns };
       } catch (e) { debugLog.facebook.status = e.message; return null; }
     })(),
 
@@ -620,8 +644,9 @@ export async function GET(request) {
             const atc = getActionValue(c.actions, 'add_to_cart') || getActionValue(c.actions, 'omni_add_to_cart');
             
             return {
-                id: c.id, name: c.campaign_name, 
-                status: c.effective_status || 'Unknown', // Mapped from effective_status
+                id: c.campaign_id || c.id, 
+                name: c.campaign_name, 
+                status: c.effective_status || 'Unknown', 
                 amountSpent: spend, 
                 ctr: c.impressions ? ((c.inline_link_clicks/c.impressions)*100).toFixed(2) : 0,
                 addToCarts: atc,
