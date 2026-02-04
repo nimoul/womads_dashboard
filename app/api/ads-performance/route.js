@@ -75,8 +75,6 @@ async function fetchAllKlaviyoItems(url, headers) {
     let allItems = [];
     let nextLink = url;
     let pageCount = 0;
-    
-    // Safety limit: 10 pages (~500 items)
     while (nextLink && pageCount < 10) {
         try {
             const res = await fetch(nextLink, { headers });
@@ -84,10 +82,7 @@ async function fetchAllKlaviyoItems(url, headers) {
             if (json.data) allItems = [...allItems, ...json.data];
             nextLink = json.links?.next; 
             pageCount++;
-        } catch (e) {
-            console.error("Pagination Error:", e);
-            break;
-        }
+        } catch (e) { break; }
     }
     return allItems;
 }
@@ -192,30 +187,39 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO ---
+    // --- KLAVIYO (SMART METRIC DISCOVERY) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
 
       try {
-        // 1. Metric Discovery
+        // 1. Metric Discovery (Updated to be more robust)
         let salesId = null;
-        let nextLink = `https://a.klaviyo.com/api/metrics/`;
-        let pages = 0;
-        while(nextLink && !salesId && pages < 10) {
-            const res = await fetch(nextLink, { headers: kHeaders });
-            const json = await res.json();
-            const metrics = json.data || [];
-            let candidate = metrics.find(m => m.attributes.name === "Placed Order");
-            if (!candidate) candidate = metrics.find(m => m.attributes.name === "Ordered Product");
-            if (candidate) { salesId = candidate.id; }
-            nextLink = json.links?.next;
-            pages++;
-        }
-
-        if (!salesId) { debugLog.klaviyo.status = "Metric Missing"; return null; }
+        let metricName = "Unknown";
         
-        // 2. Fetch Lists
+        // Fetch ALL metrics first
+        let allMetrics = await fetchAllKlaviyoItems('https://a.klaviyo.com/api/metrics/', kHeaders);
+        
+        // Priority 1: Exact Name "Placed Order"
+        let candidate = allMetrics.find(m => m.attributes.name === "Placed Order");
+        
+        // Priority 2: Exact Name "Ordered Product"
+        if (!candidate) candidate = allMetrics.find(m => m.attributes.name === "Ordered Product");
+        
+        // Priority 3: Contains "Revenue" (Generic fallback)
+        if (!candidate) candidate = allMetrics.find(m => m.attributes.name.toLowerCase().includes("revenue"));
+        
+        if (candidate) { 
+            salesId = candidate.id; 
+            metricName = candidate.attributes.name;
+            debugLog.klaviyo.logs.push(`Found Metric: ${metricName} (${salesId})`);
+        } else {
+            debugLog.klaviyo.status = "Metric Missing"; 
+            debugLog.klaviyo.logs.push("Could not find Placed Order, Ordered Product, or Revenue metric.");
+            return null; 
+        }
+        
+        // 2. Fetch Aggregates & Lists
         const [trendRes, allCampaigns, allFlows] = await Promise.all([
              fetch('https://a.klaviyo.com/api/metric-aggregates/', {
                 method: 'POST', headers: kHeaders,
@@ -238,7 +242,7 @@ export async function GET(request) {
 
         const trendJson = await trendRes.json();
         
-        // 3. Stats (Last 90 Days for Reports)
+        // 3. Stats Reports (Wide range to ensure data visibility)
         const reportStart = new Date();
         reportStart.setDate(reportStart.getDate() - 90); 
         const reportStartStr = reportStart.toISOString().split('T')[0];
@@ -252,7 +256,7 @@ export async function GET(request) {
                          "type": "campaign-values-report",
                          "attributes": {
                              "timeframe": { "start": `${reportStartStr}T00:00:00`, "end": `${reportEndStr}T23:59:59` },
-                             "statistics": ["open_rate", "click_rate", "conversion_value", "count"],
+                             "statistics": ["conversion_value", "count"], // Focus purely on value
                              "group_by": ["campaign_id"],
                              "conversion_metric_id": salesId
                          }
@@ -266,7 +270,7 @@ export async function GET(request) {
                          "type": "flow-values-report",
                          "attributes": {
                              "timeframe": { "start": `${reportStartStr}T00:00:00`, "end": `${reportEndStr}T23:59:59` },
-                             "statistics": ["conversion_value", "unique_recipients", "count"],
+                             "statistics": ["conversion_value", "unique_recipients"],
                              "group_by": ["flow_id"],
                              "conversion_metric_id": salesId
                          }
@@ -277,8 +281,12 @@ export async function GET(request) {
 
         const campStats = await campStatsRes.json();
         const flowStats = await flowStatsRes.json();
+        
+        // Log raw stats to debug if zero
+        if (campStats.data?.attributes?.results?.length === 0) debugLog.klaviyo.logs.push("Campaign Report returned 0 rows.");
+        if (flowStats.data?.attributes?.results?.length === 0) debugLog.klaviyo.logs.push("Flow Report returned 0 rows.");
 
-        // 5. Merge Campaigns Data (FILTER: Only 'Sent' - Case Insensitive)
+        // 5. Merge Campaigns (FILTER: Sent)
         const finalCampaigns = [];
         const cStatsMap = {};
         if (campStats.data?.attributes?.results) {
@@ -289,17 +297,13 @@ export async function GET(request) {
 
         if (allCampaigns) {
             allCampaigns.forEach(c => {
-                const status = c.attributes.status || '';
-                // STRICT BUT CASE-INSENSITIVE
-                if (status.toLowerCase() === 'sent') {
-                    const stats = cStatsMap[c.id] || { open_rate: 0, click_rate: 0, conversion_value: 0, count: 0 };
+                if (c.attributes.status?.toLowerCase() === 'sent') {
+                    const stats = cStatsMap[c.id] || { conversion_value: 0, count: 0 };
                     finalCampaigns.push({
                         id: c.id,
                         name: c.attributes.name,
-                        status: 'Sent', // Clean status for UI
+                        status: 'Sent',
                         sendDate: c.attributes.send_time || c.attributes.scheduled_at,
-                        openRate: (stats.open_rate * 100).toFixed(2),
-                        clickRate: (stats.click_rate * 100).toFixed(2),
                         purchases: stats.count,
                         purchaseConversionValue: stats.conversion_value
                     });
@@ -307,7 +311,7 @@ export async function GET(request) {
             });
         }
 
-        // 6. Merge Flows Data (FILTER: Only 'Live' - Case Insensitive)
+        // 6. Merge Flows (FILTER: Live)
         const finalFlows = [];
         const fStatsMap = {};
         if (flowStats.data?.attributes?.results) {
@@ -318,16 +322,13 @@ export async function GET(request) {
 
         if (allFlows) {
             allFlows.forEach(f => {
-                const status = f.attributes.status || '';
-                // STRICT BUT CASE-INSENSITIVE
-                if (status.toLowerCase() === 'live') {
+                if (f.attributes.status?.toLowerCase() === 'live') {
                     const stats = fStatsMap[f.id] || { conversion_value: 0, unique_recipients: 0 };
                     const rpr = stats.unique_recipients > 0 ? (stats.conversion_value / stats.unique_recipients) : 0;
-                    
                     finalFlows.push({
                         id: f.id,
                         name: f.attributes.name,
-                        status: 'Live', // Clean status for UI
+                        status: 'Live',
                         updated: f.attributes.updated,
                         purchases: 0, 
                         purchaseConversionValue: stats.conversion_value,
@@ -337,12 +338,27 @@ export async function GET(request) {
             });
         }
 
-        // Sorting
+        // Process Trend
+        const dailyTrend = {};
+        if (trendJson.data?.attributes?.dates) {
+            const dates = trendJson.data.attributes.dates;
+            const results = trendJson.data.attributes.data;
+            results.forEach(item => {
+                 item.measurements.sum_value.forEach((val, idx) => {
+                     const dateKey = dates[idx].split('T')[0];
+                     if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
+                     dailyTrend[dateKey].rev += val;
+                     dailyTrend[dateKey].count += item.measurements.count[idx];
+                 });
+            });
+        }
+
+        // Sorting High to Low Revenue
         finalCampaigns.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
         finalFlows.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
         debugLog.klaviyo.status = 'Success';
-        return { trend: {}, campaigns: finalCampaigns, flows: finalFlows };
+        return { trend: dailyTrend, campaigns: finalCampaigns, flows: finalFlows };
 
       } catch (e) { 
         debugLog.klaviyo.status = 'Error'; 
@@ -437,8 +453,13 @@ export async function GET(request) {
         klaviyoCampaigns = klaviyoData.campaigns || [];
         klaviyoFlows = klaviyoData.flows || [];
         
-        // Note: Trend data isn't mapped here because we only fetched it for 90 days aggregated in tables in this specific block, 
-        // but if we had daily trend data, we would map it here.
+        Object.entries(klaviyoData.trend).forEach(([date, val]) => {
+             const entry = getOrInitDate(date);
+             entry.klaviyo.revenue = val.rev;
+             entry.klaviyo.conversions = val.count;
+             entry.revenue += val.rev;
+             entry.conversions += val.count;
+        });
     }
     
     finalTrend.sort((a,b) => new Date(a.dateObj) - new Date(b.dateObj));
