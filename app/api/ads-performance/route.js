@@ -201,7 +201,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (DIAGNOSTIC MODE) ---
+    // --- KLAVIYO (FIXED STATISTICS KEYS) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
@@ -225,13 +225,13 @@ export async function GET(request) {
             return null; 
         }
         
-        // 2. Prepare Payloads (We save these to show you in the frontend)
+        // 2. Prepare Payloads (UPDATED: Using 'conversion_value' and 'conversions')
         const campaignReportPayload = {
             "data": {
                 "type": "campaign-values-report",
                 "attributes": {
                     "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
-                    "statistics": ["sum_value", "count"], 
+                    "statistics": ["conversion_value", "conversions"], 
                     "group_by": ["campaign_id"],
                     "conversion_metric_id": salesId
                 }
@@ -243,7 +243,7 @@ export async function GET(request) {
                 "type": "flow-values-report",
                 "attributes": {
                     "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
-                    "statistics": ["sum_value", "count"],
+                    "statistics": ["conversion_value", "conversions"],
                     "group_by": ["flow_id"],
                     "conversion_metric_id": salesId
                 }
@@ -260,6 +260,7 @@ export async function GET(request) {
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders),
              fetch('https://a.klaviyo.com/api/campaign-values-reports/', { method: 'POST', headers: kHeaders, body: JSON.stringify(campaignReportPayload) }),
              fetch('https://a.klaviyo.com/api/flow-values-reports/', { method: 'POST', headers: kHeaders, body: JSON.stringify(flowReportPayload) }),
+             // Trend uses metric-aggregates, which DOES support sum_value/count
              fetch('https://a.klaviyo.com/api/metric-aggregates/', {
                 method: 'POST', headers: kHeaders,
                 body: JSON.stringify({
@@ -285,15 +286,6 @@ export async function GET(request) {
         debugLog.klaviyo.responses.campaignRaw = campStats;
         debugLog.klaviyo.responses.flowRaw = flowStats;
 
-        // 4. Debug Filters
-        debugLog.klaviyo.logs.push(`Campaigns Fetched: ${allCampaigns.length}`);
-        const sentCampaigns = allCampaigns.filter(c => c.attributes.status?.toLowerCase() === 'sent');
-        debugLog.klaviyo.logs.push(`Campaigns with status 'Sent': ${sentCampaigns.length}`);
-        
-        debugLog.klaviyo.logs.push(`Flows Fetched: ${allFlows.length}`);
-        const liveFlows = allFlows.filter(f => f.attributes.status?.toLowerCase() === 'live');
-        debugLog.klaviyo.logs.push(`Flows with status 'Live': ${liveFlows.length}`);
-
         // 5. Merge Data
         const finalCampaigns = [];
         const cStatsMap = {};
@@ -303,17 +295,22 @@ export async function GET(request) {
             });
         }
 
-        sentCampaigns.forEach(c => {
-            const stats = cStatsMap[String(c.id)] || { sum_value: 0, count: 0 };
-            finalCampaigns.push({
-                id: c.id,
-                name: c.attributes.name,
-                status: 'Sent',
-                sendDate: c.attributes.send_time || c.attributes.scheduled_at,
-                purchases: stats.count,
-                purchaseConversionValue: stats.sum_value
+        if(allCampaigns) {
+            allCampaigns.forEach(c => {
+                if (c.attributes.status?.toLowerCase() === 'sent') {
+                    const stats = cStatsMap[String(c.id)] || { conversion_value: 0, conversions: 0 };
+                    // UPDATED: Read from 'conversion_value' and 'conversions'
+                    finalCampaigns.push({
+                        id: c.id,
+                        name: c.attributes.name,
+                        status: 'Sent',
+                        sendDate: c.attributes.send_time || c.attributes.scheduled_at,
+                        purchases: stats.conversions, 
+                        purchaseConversionValue: stats.conversion_value
+                    });
+                }
             });
-        });
+        }
 
         const finalFlows = [];
         const fStatsMap = {};
@@ -323,18 +320,23 @@ export async function GET(request) {
             });
         }
 
-        liveFlows.forEach(f => {
-            const stats = fStatsMap[String(f.id)] || { sum_value: 0, count: 0 };
-            finalFlows.push({
-                id: f.id,
-                name: f.attributes.name,
-                status: 'Live',
-                updated: f.attributes.updated,
-                purchases: stats.count, 
-                purchaseConversionValue: stats.sum_value,
-                revenuePerRecipient: 0 
+        if(allFlows) {
+            allFlows.forEach(f => {
+                if (f.attributes.status?.toLowerCase() === 'live') {
+                    const stats = fStatsMap[String(f.id)] || { conversion_value: 0, conversions: 0 };
+                    // UPDATED: Read from 'conversion_value' and 'conversions'
+                    finalFlows.push({
+                        id: f.id,
+                        name: f.attributes.name,
+                        status: 'Live',
+                        updated: f.attributes.updated,
+                        purchases: stats.conversions, 
+                        purchaseConversionValue: stats.conversion_value,
+                        revenuePerRecipient: 0 
+                    });
+                }
             });
-        });
+        }
 
         // Process Trend
         const dailyTrend = {};
