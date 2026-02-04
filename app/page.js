@@ -12,7 +12,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -380,7 +380,23 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, colorClass, t
 );
 
 const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
-  if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active items found.</div>;
+  const [sortConfig, setSortConfig] = useState({ key: '', direction: '' });
+
+  // Initialize Default Sort on Mount
+  useEffect(() => {
+      if (isFlow) setSortConfig({ key: 'updated', direction: 'desc' });
+      else if (isKlaviyo) setSortConfig({ key: 'sendDate', direction: 'desc' });
+      else setSortConfig({ key: 'status', direction: 'asc' }); // Active first
+  }, [isFlow, isKlaviyo]);
+
+  const requestSort = (key) => {
+      let direction = 'asc';
+      if (sortConfig.key === key && sortConfig.direction === 'asc') {
+          direction = 'desc';
+      }
+      setSortConfig({ key, direction });
+  };
+
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
   const formatDate = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '-';
 
@@ -400,11 +416,69 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
      );
   };
 
-  const filteredData = isKlaviyo 
-     ? data.filter(row => row.purchaseConversionValue > 0 || row.purchases > 0)
-     : data;
+  const filteredData = useMemo(() => {
+      if (!data) return [];
+      return isKlaviyo 
+         ? data.filter(row => row.purchaseConversionValue > 0 || row.purchases > 0)
+         : data;
+  }, [data, isKlaviyo]);
 
-  if (filteredData.length === 0) return <div className="p-6 text-gray-400 text-sm">No items with revenue found in this period.</div>;
+  const sortedData = useMemo(() => {
+      let sortableItems = [...filteredData];
+      if (sortConfig.key) {
+          sortableItems.sort((a, b) => {
+              // Custom Logic for Status: Active/Live should always be "less" (first) in ascending
+              if (sortConfig.key === 'status') {
+                  const prioritize = ['active', 'live', 'enabled', 'sent'];
+                  const aStatus = (a.status || '').toLowerCase();
+                  const bStatus = (b.status || '').toLowerCase();
+                  const aPriority = prioritize.includes(aStatus) ? 0 : 1;
+                  const bPriority = prioritize.includes(bStatus) ? 0 : 1;
+                  
+                  // If priorities differ, sort by priority
+                  if (aPriority !== bPriority) {
+                      return sortConfig.direction === 'asc' ? aPriority - bPriority : bPriority - aPriority;
+                  }
+                  // If same priority, fall back to alphabetical
+                  if (aStatus < bStatus) return sortConfig.direction === 'asc' ? -1 : 1;
+                  if (aStatus > bStatus) return sortConfig.direction === 'asc' ? 1 : -1;
+                  return 0;
+              }
+
+              // Standard Sort
+              let aValue = a[sortConfig.key];
+              let bValue = b[sortConfig.key];
+
+              // Handle Strings (case insensitive)
+              if (typeof aValue === 'string') aValue = aValue.toLowerCase();
+              if (typeof bValue === 'string') bValue = bValue.toLowerCase();
+
+              if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1;
+              if (aValue > bValue) return sortConfig.direction === 'asc' ? 1 : -1;
+              return 0;
+          });
+      }
+      return sortableItems;
+  }, [filteredData, sortConfig]);
+
+  if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active items found.</div>;
+  if (sortedData.length === 0) return <div className="p-6 text-gray-400 text-sm">No items with revenue found in this period.</div>;
+
+  const SortableHeader = ({ label, sortKey, align = 'right', className = '' }) => (
+      <th 
+          className={`py-3 ${align === 'left' ? 'pl-4' : ''} ${align === 'right' ? 'pr-4' : ''} font-bold cursor-pointer hover:text-gray-700 dark:hover:text-gray-200 group ${className} ${align === 'right' ? 'text-right' : 'text-left'}`}
+          onClick={() => requestSort(sortKey)}
+      >
+          <div className={`flex items-center gap-1 ${align === 'right' ? 'justify-end' : 'justify-start'}`}>
+              {label}
+              {sortConfig.key === sortKey ? (
+                  sortConfig.direction === 'asc' ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />
+              ) : (
+                  <ArrowUpDown className="w-3 h-3 opacity-0 group-hover:opacity-50 transition-opacity" />
+              )}
+          </div>
+      </th>
+  );
 
   return (
     <div className="overflow-x-auto">
@@ -413,40 +487,40 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            <th className="py-3 pl-4 font-bold w-[40%]">{isFlow ? 'Flow Name' : (isKlaviyo ? (ENABLE_DEBUG_MODE ? 'Campaign (ID & Name)' : 'Campaign') : 'Campaign')}</th>
+            <SortableHeader label={isFlow ? 'Flow Name' : 'Campaign'} sortKey="name" align="left" className="w-[40%]" />
             {isKlaviyo ? (
                 isFlow ? (
                   <>
-                      <th className="py-3 text-right font-bold">Status</th>
-                      <th className="py-3 text-right font-bold">Updated</th>
-                      <th className="py-3 text-right font-bold">Orders</th>
-                      <th className="py-3 text-right pr-4 font-bold">Revenue</th>
+                      <SortableHeader label="Status" sortKey="status" />
+                      <SortableHeader label="Updated" sortKey="updated" />
+                      <SortableHeader label="Orders" sortKey="purchases" />
+                      <SortableHeader label="Revenue" sortKey="purchaseConversionValue" />
                   </>
                 ) : (
                   <>
-                    <th className="py-3 text-right font-bold">Status</th>
-                    <th className="py-3 text-right font-bold">Send Date</th>
-                    <th className="py-3 text-right font-bold">Orders</th>
-                    <th className="py-3 text-right pr-4 font-bold">Revenue</th>
+                    <SortableHeader label="Status" sortKey="status" />
+                    <SortableHeader label="Send Date" sortKey="sendDate" />
+                    <SortableHeader label="Orders" sortKey="purchases" />
+                    <SortableHeader label="Revenue" sortKey="purchaseConversionValue" />
                   </>
                 )
             ) : (
                 <>
-                  <th className="py-3 text-right font-bold">Status</th>
-                  <th className="py-3 text-right font-bold">Spend</th>
-                  <th className="py-3 text-right font-bold">CTR</th>
-                  <th className="py-3 text-right font-bold">ATC</th>
-                  <th className="py-3 text-right font-bold">Cost/ATC</th>
-                  <th className="py-3 text-right font-bold">Purchases</th>
-                  <th className="py-3 text-right font-bold">Cost/Res</th>
-                  <th className="py-3 text-right font-bold">ROAS</th>
-                  <th className="py-3 text-right pr-4 font-bold">Value</th>
+                  <SortableHeader label="Status" sortKey="status" />
+                  <SortableHeader label="Spend" sortKey="amountSpent" />
+                  <SortableHeader label="CTR" sortKey="ctr" />
+                  <SortableHeader label="ATC" sortKey="addToCarts" />
+                  <SortableHeader label="Cost/ATC" sortKey="costPerAddToCart" />
+                  <SortableHeader label="Purchases" sortKey="purchases" />
+                  <SortableHeader label="Cost/Res" sortKey="costPerResult" />
+                  <SortableHeader label="ROAS" sortKey="purchaseRoas" />
+                  <SortableHeader label="Value" sortKey="purchaseConversionValue" />
                 </>
             )}
           </tr>
         </thead>
         <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
-          {filteredData.map((row) => (
+          {sortedData.map((row) => (
             <tr key={row.id} className={`border-b transition-colors
                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
             `}>
