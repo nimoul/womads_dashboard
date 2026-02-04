@@ -1,538 +1,465 @@
-'use client';
+// 1. FORCE DYNAMIC - MANDATORY FOR VERCEL
+export const dynamic = 'force-dynamic';
 
-import React, { useState, useMemo, useEffect } from 'react';
-import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
-} from 'recharts';
-import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail
-} from 'lucide-react';
+import { NextResponse } from 'next/server';
 
 // --- HELPERS ---
-const calculateGrowth = (data, key) => {
-  if (!data || data.length < 2) return 0;
-  const mid = Math.floor(data.length / 2);
-  const prev = data.slice(0, mid).reduce((sum, item) => sum + (item[key] || 0), 0);
-  const curr = data.slice(mid).reduce((sum, item) => sum + (item[key] || 0), 0);
-  if (prev === 0) return curr > 0 ? 100 : 0;
-  return (((curr - prev) / prev) * 100).toFixed(1);
+const getActionValue = (actions, actionType) => {
+  if (!actions) return 0;
+  const action = actions.find(a => a.action_type === actionType);
+  return action ? Number(action.value) : 0;
 };
 
-const calculateRoasGrowth = (data) => {
-  if (!data || data.length < 2) return 0;
-  const mid = Math.floor(data.length / 2);
-  const prevSpend = data.slice(0, mid).reduce((sum, item) => sum + item.spend, 0);
-  const prevRev = data.slice(0, mid).reduce((sum, item) => sum + item.revenue, 0);
-  const currSpend = data.slice(mid).reduce((sum, item) => sum + item.spend, 0);
-  const currRev = data.slice(mid).reduce((sum, item) => sum + item.revenue, 0);
-  const prevRoas = prevSpend > 0 ? prevRev / prevSpend : 0;
-  const currRoas = currSpend > 0 ? currRev / currSpend : 0;
-  if (prevRoas === 0) return currRoas > 0 ? 100 : 0;
-  return (((currRoas - prevRoas) / prevRoas) * 100).toFixed(1);
+// --- AUTH MIDDLEWARE ---
+const isAuthenticated = (request) => {
+    const authHeader = request.headers.get('authorization');
+    const validUser = process.env.DASHBOARD_USER;
+    const validPass = process.env.DASHBOARD_PASSWORD;
+    
+    if (!validUser || !validPass) return true;
+    if (!authHeader) return false;
+    
+    const expectedToken = `Bearer ${Buffer.from(`${validUser}:${validPass}`).toString('base64')}`;
+    return authHeader === expectedToken;
 };
 
-const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val);
-const formatNumber = (val) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val);
+// --- DATE CALCULATOR ---
+const getDateRange = (range, customStart, customEnd) => {
+  if (range === 'Custom' && customStart && customEnd) {
+    return { start: customStart, end: customEnd };
+  }
 
-const getTimeLabel = (range) => {
-  if(range === 'Today') return "TODAY";
-  if(range === 'Yesterday') return "YESTERDAY";
-  return range.toUpperCase();
-}
+  const pacificString = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const anchor = new Date(pacificString);
+  const formatDate = (date) => date.toISOString().split('T')[0];
+  let start = new Date(anchor);
+  let end = new Date(anchor);
 
-const getCompareLabel = (range) => {
-  if(range === 'Today') return "vs yesterday";
-  if(range === 'Yesterday') return "vs day before";
-  return `vs prev ${range.toLowerCase()}`;
-}
-
-// --- COMPONENTS ---
-const DateRangeChip = ({ start, end, theme }) => {
-  if (!start || !end) return null;
-  const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-  return (
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
-       ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}
-    `}>
-      <Calendar className="w-3 h-3" />
-      <span>{f(start)} - {f(end)}</span>
-    </div>
-  );
+  switch (range) {
+    case 'Today': break;
+    case 'Yesterday':
+      start.setDate(anchor.getDate() - 1);
+      end.setDate(anchor.getDate() - 1);
+      break;
+    case '7D':
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 7);
+      break;
+    case '14D':
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 14);
+      break;
+    case '30D':
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 30);
+      break;
+    case '90D':
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 90);
+      break;
+    case 'MTD':
+      start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+      break;
+    case 'YTD':
+      start = new Date(anchor.getFullYear(), 0, 1);
+      break;
+    case 'Lifetime':
+      start = new Date('2020-01-01');
+      break;
+    default: 
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 7);
+  }
+  return { start: formatDate(start), end: formatDate(end) };
 };
 
-const CustomDatePicker = ({ isOpen, onClose, onApply }) => {
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
-  if (!isOpen) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-gray-900 p-6 rounded-2xl shadow-2xl w-full max-w-sm border border-gray-200 dark:border-gray-800">
-        <div className="flex justify-between items-center mb-4"><h3 className="font-bold text-lg dark:text-white">Select Custom Range</h3><button onClick={onClose}><X className="w-5 h-5 text-gray-500" /></button></div>
-        <div className="space-y-4">
-          <div><label className="block text-xs font-bold text-gray-500 uppercase mb-1">Start Date</label><input type="date" value={start} onChange={e => setStart(e.target.value)} className="w-full p-2 border rounded dark:bg-gray-800 dark:border-gray-700 dark:text-white" /></div>
-          <div><label className="block text-xs font-bold text-gray-500 uppercase mb-1">End Date</label><input type="date" value={end} onChange={e => setEnd(e.target.value)} className="w-full p-2 border rounded dark:bg-gray-800 dark:border-gray-700 dark:text-white" /></div>
-          <button onClick={() => onApply(start, end)} disabled={!start || !end} className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded disabled:opacity-50">Apply Range</button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const LoginScreen = ({ onLogin }) => {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-    try {
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
-      });
-      const data = await res.json();
-      if (data.success) {
-        onLogin(data.token);
-      } else {
-        setError(data.message || 'Invalid credentials');
-      }
-    } catch (err) {
-      setError('Connection failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-[#FDF2F8] relative overflow-hidden font-sans">
-      <style jsx>{`
-        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-20px); } 100% { transform: translateY(0px); } }
-        @keyframes gradient-x { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
-        .animate-float { animation: float 6s ease-in-out infinite; }
-      `}</style>
-      <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-purple-200/40 rounded-full blur-[120px] animate-float" />
-      <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-pink-200/40 rounded-full blur-[120px] animate-float" style={{animationDelay: '2s'}} />
-      <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-sm relative z-10">
-        <div className="flex flex-col items-center mb-8">
-          <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" />
-          <p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p>
-        </div>
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="space-y-4">
-            <div className="group"><input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Username" /></div>
-            <div className="group"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Password" /></div>
-          </div>
-          {error && (<div className="p-3 rounded-xl bg-red-50 border border-red-100 text-center animate-pulse"><p className="text-red-500 text-xs font-bold">{error}</p></div>)}
-          <button type="submit" disabled={loading} className="w-full bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-400 hover:to-violet-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-pink-200 transform hover:translate-y-[-2px] hover:shadow-xl transition-all duration-300 flex justify-center items-center">
-            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Enter Dashboard'}
-          </button>
-        </form>
-        <div className="mt-8 text-center"><p className="text-[10px] text-slate-400 font-medium uppercase tracking-widest">Secured by NIMOUL</p></div>
-      </div>
-    </div>
-  );
-};
-
-const DebugPanel = ({ debug }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  if (!debug) return null;
-  return (
-    <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden">
-      <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-4 text-white bg-gray-900 hover:bg-gray-800 transition-colors">
-        <div className="flex items-center gap-2"><Terminal className="w-4 h-4 text-green-400" /><h3 className="font-bold uppercase tracking-wider">System Diagnostics</h3></div>
-        <div className="flex items-center gap-2 text-xs text-gray-500"><span>{isOpen ? 'Hide' : 'Show'} Status</span>{isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</div>
-      </button>
-      {isOpen && (
-        <div className="p-6 border-t border-gray-800 break-all whitespace-pre-wrap">
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-10 text-gray-400">
-            <div><h4 className="text-blue-400 font-bold mb-3 uppercase text-xs">Facebook</h4><p>Status: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></p></div>
-            <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
-            <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
-            <div>
-              <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4>
-              <p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p>
-              {debug.klaviyo?.logs?.length > 0 && (
-                <div className="mt-2 text-gray-600 text-[10px] max-h-20 overflow-y-auto border-t border-gray-800 pt-1">
-                  {debug.klaviyo.logs.map((l, i) => <div key={i}>{l}</div>)}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
-
-const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, timeLabel, compareLabel, theme }) => (
-  <div className={`p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border
-    ${theme === 'cute' 
-      ? 'bg-white border-pink-100 shadow-pink-100/50' 
-      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
-    }
-  `}>
-    <div className="flex justify-between items-start mb-2">
-      <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100'}`}>
-        <Icon className="w-5 h-5" />
-      </div>
-      <div className={`flex items-center space-x-1 text-sm font-medium ${isPositive ? (theme === 'cute' ? 'text-teal-500' : 'text-emerald-600') : (theme === 'cute' ? 'text-rose-400' : 'text-rose-500')}`}>
-        <span>{change > 0 ? '+' : ''}{change}%</span>
-        {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
-      </div>
-    </div>
-    <div>
-      <div className="flex flex-col items-start gap-1 mb-1">
-         <div className="flex justify-between w-full items-end">
-            <p className={`text-sm font-medium ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{title}</p>
-            <span className="text-[10px] uppercase font-bold tracking-wider bg-gray-100 dark:bg-gray-700 text-gray-500 px-2 py-0.5 rounded-full">{timeLabel}</span>
-         </div>
-      </div>
-      <h3 className={`text-2xl font-bold my-1 ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{value}</h3>
-      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>
-        {compareLabel}
-      </p>
-    </div>
-  </div>
-);
-
-const CampaignTable = ({ data, theme, isKlaviyo }) => {
-  if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active campaigns found.</div>;
-  const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left border-collapse min-w-[1000px]">
-        <thead>
-          <tr className={`border-b text-xs uppercase tracking-wide
-            ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
-          `}>
-            <th className="py-3 pl-4 font-bold w-[40%]">{isKlaviyo ? 'Campaign/Flow Name' : 'Campaign'}</th>
-            {isKlaviyo ? (
-                <>
-                  <th className="py-3 text-right font-bold">Type</th>
-                  <th className="py-3 text-right font-bold">Open Rate</th>
-                  <th className="py-3 text-right font-bold">Click Rate</th>
-                  <th className="py-3 text-right font-bold">Orders</th>
-                  <th className="py-3 text-right pr-4 font-bold">Revenue</th>
-                </>
-            ) : (
-                <>
-                  <th className="py-3 text-right font-bold">Spend</th>
-                  <th className="py-3 text-right font-bold">CTR</th>
-                  <th className="py-3 text-right font-bold">ATC</th>
-                  <th className="py-3 text-right font-bold">Cost/ATC</th>
-                  <th className="py-3 text-right font-bold">Purchases</th>
-                  <th className="py-3 text-right font-bold">Cost/Res</th>
-                  <th className="py-3 text-right font-bold">ROAS</th>
-                  <th className="py-3 text-right pr-4 font-bold">Value</th>
-                </>
-            )}
-          </tr>
-        </thead>
-        <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
-          {data.map((row) => (
-            <tr key={row.id} className={`border-b transition-colors
-               ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
-            `}>
-              <td className="py-4 pl-4 font-medium break-words">{row.name}</td>
-              {isKlaviyo ? (
-                  <>
-                    <td className="py-4 text-right tabular-nums text-xs uppercase text-gray-400">{row.type}</td>
-                    <td className="py-4 text-right tabular-nums">{row.openRate}%</td>
-                    <td className="py-4 text-right tabular-nums">{row.clickRate}%</td>
-                    <td className="py-4 text-right tabular-nums">{row.purchases}</td>
-                    <td className="py-4 text-right pr-4 tabular-nums">{fmt(row.purchaseConversionValue)}</td>
-                  </>
-              ) : (
-                  <>
-                    <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
-                    <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
-                    <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>
-                    <td className="py-4 text-right tabular-nums">{fmt(row.costPerAddToCart)}</td>
-                    <td className="py-4 text-right tabular-nums">{row.purchases}</td>
-                    <td className="py-4 text-right tabular-nums">{fmt(row.costPerResult)}</td>
-                    <td className={`py-4 text-right tabular-nums font-bold ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{row.purchaseRoas}x</td>
-                    <td className="py-4 text-right pr-4 tabular-nums">{fmt(row.purchaseConversionValue)}</td>
-                  </>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-};
-
-const CustomChartTooltip = ({ active, payload, label, theme }) => {
-  if (!active || !payload) return null;
-  const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
-  
-  return (
-    <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
-      <p className="mb-2 font-semibold text-sm">{label}</p>
-      {payload.map((entry, idx) => (
-        <div key={idx} className="flex items-center gap-2 text-xs mb-1">
-          <span className="w-2 h-2 rounded-full" style={{backgroundColor: entry.color}}></span>
-          <span className="capitalize">{entry.name}:</span>
-          <span className="font-mono font-bold">
-            {entry.name === 'ROAS' ? `${entry.value}x` : entry.name === 'Purchases' ? entry.value : formatCurrency(entry.value)}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-};
-
-export default function Home() {
-  const [mounted, setMounted] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [authToken, setAuthToken] = useState('');
-  
-  const [theme, setTheme] = useState('cute');
-  const [timeRange, setTimeRange] = useState('7D');
-  const [customStart, setCustomStart] = useState('');
-  const [customEnd, setCustomEnd] = useState('');
-  const [showDatePicker, setShowDatePicker] = useState(false);
-
-  const [platformFilter, setPlatformFilter] = useState('Facebook');
-  const [chartType, setChartType] = useState('bar'); 
-  const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [], klaviyo: [] }, debug: null, dateRange: {} });
-  const [loading, setLoading] = useState(false);
-  
-  const [showRevenue, setShowRevenue] = useState(true);
-  const [showSpend, setShowSpend] = useState(true);
-  const [showRoas, setShowRoas] = useState(false);
-  const [showPurchases, setShowPurchases] = useState(false);
-  const [currentTime, setCurrentTime] = useState('');
-
-  useEffect(() => {
-    setMounted(true);
-    const storedToken = localStorage.getItem('dashboard_token');
-    const storedLoginTime = localStorage.getItem('dashboard_login_time');
-    if (storedToken && storedLoginTime) {
-      const now = Date.now();
-      const loginTime = parseInt(storedLoginTime, 10);
-      if (now - loginTime < 24 * 60 * 60 * 1000) { setAuthToken(storedToken); setIsAuthenticated(true); } 
-      else { localStorage.removeItem('dashboard_token'); localStorage.removeItem('dashboard_login_time'); }
-    }
-    const storedTheme = localStorage.getItem('dashboard_theme');
-    if (storedTheme) setTheme(storedTheme);
-  }, []);
-
-  useEffect(() => {
-    const t = () => setCurrentTime(new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }));
-    t(); const i = setInterval(t, 60000); return () => clearInterval(i);
-  }, []);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        let url = `/api/ads-performance?range=${timeRange}`;
-        if (timeRange === 'Custom' && customStart && customEnd) url += `&start=${customStart}&end=${customEnd}`;
-        const response = await fetch(url, { headers: { 'Authorization': `Bearer ${authToken}` } });
-        if (response.status === 401) { setIsAuthenticated(false); localStorage.removeItem('dashboard_token'); return; }
-        const data = await response.json();
-        setApiData(data);
-      } catch (error) { console.error(error); } 
-      finally { setLoading(false); }
-    };
-    fetchData();
-  }, [timeRange, isAuthenticated, authToken, customStart, customEnd]);
-
-  const handleLoginSuccess = (token) => { setAuthToken(token); setIsAuthenticated(true); localStorage.setItem('dashboard_token', token); localStorage.setItem('dashboard_login_time', Date.now().toString()); };
-  const handleLogout = () => { setIsAuthenticated(false); setAuthToken(''); localStorage.removeItem('dashboard_token'); localStorage.removeItem('dashboard_login_time'); };
-  const handleTimeRangeClick = (range) => { if (range === 'Custom') { setShowDatePicker(true); } else { setTimeRange(range); setCustomStart(''); setCustomEnd(''); } };
-  const handleCustomDateApply = (start, end) => { setCustomStart(start); setCustomEnd(end); setTimeRange('Custom'); setShowDatePicker(false); };
-  
-  const processedData = useMemo(() => {
-    if (!apiData.trend) return [];
-    return apiData.trend.map(day => {
-      let s=0, r=0, c=0, roas=0;
-      if (platformFilter === 'Facebook') { s=day.facebook.spend; r=day.facebook.revenue; c=day.facebook.conversions; roas=day.facebook.roas; }
-      else if (platformFilter === 'Google') { s=day.google.spend; r=day.google.revenue; c=day.google.conversions; roas=day.google.roas; }
-      else if (platformFilter === 'Pinterest') { s=day.pinterest.spend; r=day.pinterest.revenue; c=day.pinterest.conversions; roas=day.pinterest.roas; }
-      else if (platformFilter === 'Klaviyo') { s=0; r=day.klaviyo.revenue; c=day.klaviyo.conversions; roas=0; }
-      else { s=day.spend; r=day.revenue; c=day.conversions; roas=day.roas; }
-      return { name: day.name, spend: s, revenue: r, conversions: c, roas };
+// --- GOOGLE TOKEN ---
+async function getGoogleAccessToken() {
+  const refresh_token = process.env.GOOGLE_ADS_REFRESH_TOKEN?.trim();
+  const client_id = process.env.GOOGLE_ADS_CLIENT_ID?.trim();
+  const client_secret = process.env.GOOGLE_ADS_CLIENT_SECRET?.trim();
+  if (!refresh_token || !client_id || !client_secret) return null;
+  try {
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id, client_secret, refresh_token, grant_type: 'refresh_token' }),
     });
-  }, [apiData, platformFilter]);
+    const data = await res.json();
+    return data.access_token;
+  } catch (e) { return null; }
+}
 
-  const totals = useMemo(() => {
-    const s = processedData.reduce((acc, curr) => acc + curr.spend, 0);
-    const r = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
-    const c = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
-    const roas = s > 0 ? (r / s).toFixed(2) : 0;
-    return { spend: s, revenue: r, roas, conversions: c, spendGrowth: calculateGrowth(processedData, 'spend'), revGrowth: calculateGrowth(processedData, 'revenue'), roasGrowth: calculateRoasGrowth(processedData), convGrowth: calculateGrowth(processedData, 'conversions') };
-  }, [processedData]);
+export async function GET(request) {
+  if (!isAuthenticated(request)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
 
-  const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
+  const debugLog = { facebook: { status: 'Not Attempted' }, google: { status: 'Not Attempted' }, pinterest: { status: 'Not Attempted' }, klaviyo: { status: 'Not Attempted', logs: [] }, env: {}, dateRange: {} };
+
+  const { searchParams } = new URL(request.url);
+  const range = searchParams.get('range') || '7D';
+  const customStart = searchParams.get('start');
+  const customEnd = searchParams.get('end');
+
+  const { start: startDate, end: endDate } = getDateRange(range, customStart, customEnd);
+  debugLog.dateRange = { start: startDate, end: endDate, timezone: 'PT' };
+
+  const fbToken = process.env.FACEBOOK_ACCESS_TOKEN?.trim();
+  const fbId = process.env.FACEBOOK_AD_ACCOUNT_ID?.trim();
+  const gCustId = process.env.GOOGLE_ADS_CUSTOMER_ID?.toString().replace(/\D/g, ''); 
+  const gDevToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
+  const gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, ''); 
+  const pinToken = process.env.PINTEREST_ACCESS_TOKEN?.trim();
+  const pinAdAccountId = process.env.PINTEREST_AD_ACCOUNT_ID?.trim();
+  const klaviyoKey = process.env.KLAVIYO_API_KEY?.trim();
+
+  debugLog.env = { fb: !!fbToken, google: !!gDevToken, pinterest: !!pinToken, klaviyo: !!klaviyoKey };
+
+  const [fbData, googleData, pinterestData, klaviyoData] = await Promise.all([
+    // FACEBOOK
+    (async () => {
+      if (!fbToken || !fbId) return null;
+      try {
+        const timeRangeJSON = JSON.stringify({ since: startDate, until: endDate });
+        const url = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=account&time_increment=1&time_range=${timeRangeJSON}&limit=1000&fields=spend,action_values,actions&access_token=${fbToken}`;
+        const res = await fetch(url);
+        const json = await res.json();
+        if (json.error) { debugLog.facebook.status = json.error.message; return null; }
+        const campUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_range=${timeRangeJSON}&limit=1000&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
+        const campRes = await fetch(campUrl);
+        const campJson = await campRes.json();
+        debugLog.facebook.status = 'Success';
+        return { trend: json.data || [], campaigns: campJson.data || [] };
+      } catch (e) { debugLog.facebook.status = e.message; return null; }
+    })(),
+
+    // GOOGLE
+    (async () => {
+      if (!gCustId) return null;
+      const accessToken = await getGoogleAccessToken();
+      if (!accessToken) return null;
+      try {
+        const baseUrl = `https://googleads.googleapis.com/v19/customers/${gCustId}/googleAds:search`;
+        const headers = { 'Authorization': `Bearer ${accessToken}`, 'developer-token': gDevToken, 'Content-Type': 'application/json' };
+        if (gManagerId) headers['login-customer-id'] = gManagerId;
+        const dateQuery = `segments.date BETWEEN '${startDate}' AND '${endDate}'`;
+        const query = `SELECT segments.date, metrics.cost_micros, metrics.conversions_value, metrics.conversions FROM customer WHERE ${dateQuery} ORDER BY segments.date DESC`;
+        const res = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query }) });
+        const cType = res.headers.get("content-type");
+        if(cType && cType.includes("html")) { debugLog.google.status = "HTML Error"; return null; }
+        const json = await res.json();
+        if (json.error) { debugLog.google.status = JSON.stringify(json.error); return null; }
+        const campQuery = `SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions, metrics.conversions_value FROM campaign WHERE ${dateQuery} AND campaign.status = 'ENABLED'`;
+        const campRes = await fetch(baseUrl, { method: 'POST', headers, body: JSON.stringify({ query: campQuery }) });
+        const campJson = await campRes.json();
+        debugLog.google.status = 'Success';
+        return { trend: json.results || [], campaigns: campJson.results || [] };
+      } catch (e) { debugLog.google.status = e.message; return null; }
+    })(),
+
+    // PINTEREST
+    (async () => {
+      if (!pinToken || !pinAdAccountId) return null;
+      try {
+        const baseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/analytics`;
+        const params = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_VALUE_IN_MICRO_DOLLAR', granularity: 'DAY' });
+        const res = await fetch(`${baseUrl}?${params.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
+        const json = await res.json();
+        if (json.code) { debugLog.pinterest.status = json.message; return null; }
+        const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
+        const campParams = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_VALUE_IN_MICRO_DOLLAR', granularity: 'TOTAL' });
+        const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
+        const campJson = await campRes.json();
+        debugLog.pinterest.status = 'Success';
+        return { trend: json || [], campaigns: campJson || [] };
+      } catch (e) { debugLog.pinterest.status = e.message; return null; }
+    })(),
+
+    // KLAVIYO (CAMPAIGN/FLOW RESOLVER)
+    (async () => {
+      if (!klaviyoKey) return null;
+      try {
+        const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json' };
+        
+        // 1. Metric Discovery (Same as before)
+        const targetMetrics = ["Placed Order", "Ordered Product", "Opened Email", "Clicked Email", "Received Email", "Sent Email"];
+        const metricIds = {};
+        let nextLink = `https://a.klaviyo.com/api/metrics/`;
+        let pages = 0;
+        
+        while(nextLink && Object.keys(metricIds).length < 4 && pages < 15) {
+            const res = await fetch(nextLink, { headers: kHeaders });
+            const json = await res.json();
+            (json.data || []).forEach(m => {
+                const name = m.attributes.name;
+                if (targetMetrics.includes(name)) metricIds[name] = m.id;
+            });
+            nextLink = json.links?.next;
+            pages++;
+        }
+        
+        const salesId = metricIds["Placed Order"] || metricIds["Ordered Product"];
+        const opensId = metricIds["Opened Email"];
+        const clicksId = metricIds["Clicked Email"];
+        const recId = metricIds["Received Email"] || metricIds["Sent Email"];
+
+        if (!salesId) { debugLog.klaviyo.status = "No Sales Metric Found"; return null; }
+
+        // 2. Fetch Aggregates
+        const getAgg = async (metricId, measures) => {
+            if(!metricId) return { data: { attributes: { data: [] } } };
+            const body = {
+                "data": {
+                    "type": "metric-aggregate",
+                    "attributes": {
+                        "metric_id": metricId,
+                        "interval": "day",
+                        "measurements": measures,
+                        "filter": [`greater-or-equal(datetime,${startDate}T00:00:00Z)`, `less-than(datetime,${endDate}T23:59:59Z)`],
+                        "by": ["$attributed_message"]
+                    }
+                }
+            };
+            const res = await fetch('https://a.klaviyo.com/api/metric-aggregates/', {
+                method: 'POST', headers: { ...kHeaders, 'content-type': 'application/json' }, body: JSON.stringify(body)
+            });
+            return res.json();
+        };
+
+        const [salesRes, opensRes, clicksRes, recRes] = await Promise.all([
+            getAgg(salesId, ["count", "sum_value"]),
+            getAgg(opensId, ["count"]),
+            getAgg(clicksId, ["count"]),
+            getAgg(recId, ["count"])
+        ]);
+
+        // 3. Process Data into Stats Map
+        const statsMap = {};
+        
+        const process = (response, type) => {
+            const data = response?.data?.attributes?.data || [];
+            data.forEach(item => {
+                const msgId = item.dimensions?.[0];
+                if (!msgId) return;
+                if (!statsMap[msgId]) statsMap[msgId] = { id: msgId, sales: 0, revenue: 0, opens: 0, clicks: 0, rec: 0 };
+                
+                const val = item.measurements.count.reduce((a,b)=>a+b,0);
+                if (type === 'sales') {
+                    statsMap[msgId].sales = val;
+                    statsMap[msgId].revenue = item.measurements.sum_value ? item.measurements.sum_value.reduce((a,b)=>a+b,0) : 0;
+                } else {
+                    statsMap[msgId][type] = val;
+                }
+            });
+        };
+
+        process(salesRes, 'sales');
+        process(opensRes, 'opens');
+        process(clicksRes, 'clicks');
+        process(recRes, 'rec');
+
+        // 4. RESOLVE NAMES (Flows vs Campaigns)
+        const activeIds = Object.values(statsMap)
+           .filter(x => x.revenue > 0 || x.sales > 0)
+           .sort((a,b) => b.revenue - a.revenue)
+           .slice(0, 30) // Increased limit to 30 to catch more flows
+           .map(x => x.id);
+
+        await Promise.all(activeIds.map(async (msgId) => {
+             try {
+                 // Include both campaign and flow to see which one owns this message
+                 const mRes = await fetch(`https://a.klaviyo.com/api/messages/${msgId}/?include=campaign,flow`, { headers: kHeaders });
+                 const mJson = await mRes.json();
+                 
+                 // Default to message name
+                 let finalName = mJson.data?.attributes?.name || "Unknown";
+                 let type = "Campaign"; // Default
+
+                 if (mJson.included) {
+                     const flow = mJson.included.find(i => i.type === 'flow');
+                     const campaign = mJson.included.find(i => i.type === 'campaign');
+                     
+                     if (flow) {
+                         finalName = flow.attributes.name; // Use Flow Name (e.g. "Welcome Series")
+                         type = "Flow";
+                     } else if (campaign) {
+                         finalName = campaign.attributes.name; // Use Campaign Name
+                         type = "Campaign";
+                     }
+                 }
+                 
+                 if (statsMap[msgId]) {
+                     statsMap[msgId].name = finalName;
+                     statsMap[msgId].type = type;
+                 }
+             } catch(e) { /* ignore */ }
+        }));
+
+        // 5. Build Final List
+        // Group by Name to merge different steps of same flow (e.g. Email 1 + Email 2)
+        const nameGroups = {};
+        
+        Object.values(statsMap).forEach(item => {
+             if (item.revenue <= 0 && item.sales <= 0) return;
+             
+             // Use resolved name or fallback to ID if lookup failed
+             const name = item.name || item.id;
+             const type = item.type || "Other";
+
+             if (!nameGroups[name]) {
+                 nameGroups[name] = { ...item, name, type };
+             } else {
+                 nameGroups[name].revenue += item.revenue;
+                 nameGroups[name].sales += item.sales;
+                 nameGroups[name].opens += item.opens;
+                 nameGroups[name].clicks += item.clicks;
+                 nameGroups[name].rec += item.rec;
+             }
+        });
+
+        const campaigns = Object.values(nameGroups).map(c => ({
+            id: c.id,
+            name: c.name,
+            type: c.type,
+            amountSpent: 0,
+            ctr: 0,
+            purchases: c.sales,
+            purchaseConversionValue: c.revenue,
+            purchaseRoas: '∞',
+            openRate: c.rec > 0 ? ((c.opens / c.rec) * 100).toFixed(1) : 0,
+            clickRate: c.rec > 0 ? ((c.clicks / c.rec) * 100).toFixed(1) : 0
+        }));
+
+        // Trend Data
+        const dailyTrend = {}; 
+        const dates = salesRes?.data?.attributes?.dates || [];
+        const rawSales = salesRes?.data?.attributes?.data || [];
+        
+        rawSales.forEach(r => {
+            r.measurements.sum_value?.forEach((val, idx) => {
+                const date = dates[idx].split('T')[0];
+                if (!dailyTrend[date]) dailyTrend[date] = { rev: 0, count: 0 };
+                dailyTrend[date].rev += val;
+                dailyTrend[date].count += r.measurements.count[idx];
+            });
+        });
+
+        debugLog.klaviyo.status = 'Success';
+        return { trend: dailyTrend, campaigns: campaigns };
+
+      } catch (e) { 
+        debugLog.klaviyo.status = 'Error'; 
+        debugLog.klaviyo.logs.push(e.message);
+        return null; 
+      }
+    })()
+  ]);
+
+  // --- MERGE ---
+  let finalTrend = [];
+  let fbCampaigns = [];
+  let googleCampaigns = [];
+  let pinterestCampaigns = [];
+  let klaviyoCampaigns = [];
   
-  const getThemeColors = () => {
-    if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
-    if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
-    return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' };
-  };
-  const themeColors = getThemeColors();
-  const handleDownloadDebug = () => { if (!apiData.debug) return; const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'womads-debug-log.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a); };
+  let source = (fbData || googleData || pinterestData || klaviyoData) ? 'real' : 'mock';
 
-  if (!mounted) return null;
-  if (!isAuthenticated) return <LoginScreen onLogin={handleLoginSuccess} />;
+  if (!fbData && !googleData && !pinterestData && !klaviyoData) source = 'error';
+  else {
+    const getOrInitDate = (dateStr) => {
+        let entry = finalTrend.find(f => f.dateObj === dateStr);
+        if (!entry) {
+            entry = {
+                dateObj: dateStr,
+                name: new Date(dateStr).toLocaleDateString('en-US', {month:'short', day:'numeric'}),
+                spend: 0, revenue: 0, conversions: 0,
+                facebook: { spend: 0, revenue: 0, conversions: 0 },
+                google: { spend: 0, revenue: 0, conversions: 0 },
+                pinterest: { spend: 0, revenue: 0, conversions: 0 },
+                klaviyo: { revenue: 0, conversions: 0 }
+            };
+            finalTrend.push(entry);
+        }
+        return entry;
+    };
 
-  return (
-    <div className={`${theme} transition-colors duration-500`}>
-      <CustomDatePicker isOpen={showDatePicker} onClose={()=>setShowDatePicker(false)} onApply={handleCustomDateApply} />
-      <div className={`min-h-screen font-sans pb-12 
-        ${theme === 'cute' ? 'bg-pink-50/30 text-slate-800' : 'bg-[#F5F5F7] dark:bg-[#0f1115] text-gray-900 dark:text-gray-100'}
-      `}>
-        <nav className={`sticky top-0 z-30 backdrop-blur-xl border-b px-8 py-4 
-           ${theme === 'cute' ? 'bg-white/60 border-pink-100' : 'bg-white/80 dark:bg-[#1a1d24]/80 border-gray-200 dark:border-gray-800'}
-        `}>
-          <div className="flex justify-between items-center">
-            <div className="flex items-center space-x-3">
-              <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto object-contain" />
-            </div>
-            <div className="flex items-center space-x-4">
-               {apiData.source === 'mock' && <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-800 rounded">Demo Mode</span>}
-               <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
-               <div className={`hidden lg:flex items-center px-4 py-1.5 rounded-full border
-                  ${theme === 'cute' ? 'bg-white border-pink-100 text-pink-400' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}
-               `}><span className="text-xs font-bold mr-2">PT</span><span className="text-sm font-mono">{currentTime}</span></div>
-               <button onClick={toggleTheme} className={`p-2 rounded-full border shadow-sm 
-                  ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400 hover:text-pink-600' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700'}
-               `}>
-                 {theme === 'light' && <Moon className="w-5 h-5" />}
-                 {theme === 'dark' && <Heart className="w-5 h-5" />}
-                 {theme === 'cute' && <Sun className="w-5 h-5" />}
-               </button>
-               <button onClick={handleLogout} className={`p-2 rounded-full border shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 group
-                  ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700 text-gray-500'}
-               `}><LogOut className="w-5 h-5 group-hover:text-red-500" /></button>
-            </div>
-          </div>
-        </nav>
+    if (fbData) {
+        fbData.trend.forEach(d => {
+            const entry = getOrInitDate(d.date_start);
+            const s = Number(d.spend);
+            const r = getActionValue(d.action_values, 'offsite_conversion.fb_pixel_purchase');
+            const c = getActionValue(d.actions, 'offsite_conversion.fb_pixel_purchase');
+            entry.facebook = { spend: s, revenue: r, conversions: c };
+            entry.spend += s; entry.revenue += r; entry.conversions += c;
+        });
+        fbCampaigns = fbData.campaigns.map(c => ({
+            id: c.id, name: c.campaign_name, status: 'Active',
+            amountSpent: Number(c.spend), ctr: c.impressions ? ((c.inline_link_clicks/c.impressions)*100).toFixed(2) : 0,
+            purchases: getActionValue(c.actions, 'offsite_conversion.fb_pixel_purchase'),
+            purchaseConversionValue: getActionValue(c.action_values, 'offsite_conversion.fb_pixel_purchase'),
+            purchaseRoas: Number(c.spend) ? (getActionValue(c.action_values, 'offsite_conversion.fb_pixel_purchase')/c.spend).toFixed(2) : 0
+        }));
+    }
 
-        <div className="w-full px-8 py-8">
-          <div className="flex flex-col xl:flex-row justify-between mb-6 gap-6 items-center">
-             <div className="min-w-[200px]">
-                <h2 className="text-3xl font-bold">Overview</h2>
-                <p className={`text-sm mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-500'}`}>Data for {platformFilter} Channels</p>
-             </div>
-             <div className="flex gap-4 items-center">
-                <div className={`p-1 rounded-lg border shadow-sm flex
-                   ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
-                `}>
-                   {['All', 'Facebook', 'Google', 'Pinterest', 'Klaviyo'].map(p => (
-                     <button key={p} onClick={() => setPlatformFilter(p)} className={`px-4 py-1.5 text-sm font-medium rounded-md 
-                        ${platformFilter === p 
-                           ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-gray-900 text-white') 
-                           : 'text-gray-500'}
-                     `}>{p}</button>
-                   ))}
-                </div>
-                <div className={`p-1 rounded-lg border shadow-sm flex overflow-x-auto max-w-[600px]
-                   ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
-                `}>
-                   {['Today', 'Yesterday', '7D', '14D', '30D', 'MTD', '90D', 'YTD', '365D', 'Lifetime', 'Custom'].map(r => (
-                     <button key={r} onClick={() => handleTimeRangeClick(r)} className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap 
-                        ${timeRange === r 
-                           ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-blue-600 text-white') 
-                           : 'text-gray-500'}
-                     `}>{r}</button>
-                   ))}
-                </div>
-             </div>
-          </div>
+    if (googleData) {
+        googleData.trend.forEach(row => {
+            const entry = getOrInitDate(row.segments.date);
+            const s = Number(row.metrics.costMicros)/1000000;
+            const r = Number(row.metrics.conversionsValue);
+            const c = Number(row.metrics.conversions);
+            entry.google = { spend: s, revenue: r, conversions: c };
+            entry.spend += s; entry.revenue += r; entry.conversions += c;
+        });
+        googleCampaigns = googleData.campaigns.map(row => ({
+            id: row.campaign.id, name: row.campaign.name, status: row.campaign.status,
+            amountSpent: Number(row.metrics.costMicros)/1000000, ctr: row.metrics.impressions ? ((row.metrics.clicks/row.metrics.impressions)*100).toFixed(2) : 0,
+            purchases: Number(row.metrics.conversions), purchaseConversionValue: Number(row.metrics.conversionsValue),
+            purchaseRoas: Number(row.metrics.costMicros) ? (Number(row.metrics.conversionsValue)/(Number(row.metrics.costMicros)/1000000)).toFixed(2) : 0
+        }));
+    }
 
-          {loading ? (
-             <div className="h-[600px] flex flex-col items-center justify-center text-gray-400"><Loader2 className="w-10 h-10 animate-spin mb-4" /><p>Fetching Data...</p></div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-                <MetricCard title="Total Spend" value={formatCurrency(totals.spend)} change={totals.spendGrowth} isPositive={true} icon={DollarSign} subValue="Ad Spend" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
-                <MetricCard title="Total Revenue" value={formatCurrency(totals.revenue)} change={totals.revGrowth} isPositive={totals.revGrowth > 0} icon={CreditCard} subValue="Revenue" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
-                <MetricCard title="Global ROAS" value={`${totals.roas}x`} change={totals.roasGrowth} isPositive={totals.roasGrowth > 0} icon={Target} subValue="ROAS" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
-                <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
-              </div>
+    if (pinterestData) {
+        pinterestData.trend.forEach(row => {
+            const entry = getOrInitDate(row.DATE);
+            const s = row.SPEND_IN_MICRO_DOLLAR / 1000000;
+            const r = row.TOTAL_VALUE_IN_MICRO_DOLLAR / 1000000;
+            const c = row.TOTAL_CONVERSIONS;
+            entry.pinterest = { spend: s, revenue: r, conversions: c };
+            entry.spend += s; entry.revenue += r; entry.conversions += c;
+        });
+        pinterestCampaigns = pinterestData.campaigns.map(row => ({
+            id: row.CAMPAIGN_ID, name: row.CAMPAIGN_NAME, status: 'Active',
+            amountSpent: row.SPEND_IN_MICRO_DOLLAR / 1000000, ctr: row.TOTAL_IMPRESSION ? ((row.TOTAL_CLICKTHROUGH/row.TOTAL_IMPRESSION)*100).toFixed(2) : 0,
+            purchases: row.TOTAL_CONVERSIONS, purchaseConversionValue: row.TOTAL_VALUE_IN_MICRO_DOLLAR / 1000000,
+            purchaseRoas: row.SPEND_IN_MICRO_DOLLAR ? (row.TOTAL_VALUE_IN_MICRO_DOLLAR/row.SPEND_IN_MICRO_DOLLAR).toFixed(2) : 0
+        }));
+    }
 
-              <div className="grid grid-cols-1 mb-10">
-                <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
-                   ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
-                `}>
-                   <div className="flex justify-between items-center mb-8">
-                      <h3 className="font-bold text-lg">Performance Trends</h3>
-                      <div className="flex items-center gap-4">
-                        <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
-                           <button onClick={() => setChartType('bar')} className={`p-1.5 rounded-md ${chartType === 'bar' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><BarChart2 className="w-4 h-4" /></button>
-                           <button onClick={() => setChartType('area')} className={`p-1.5 rounded-md ${chartType === 'area' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><TrendingUp className="w-4 h-4" /></button>
-                        </div>
-                        <div className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-2"></div>
-                        <div className="flex gap-2">
-                          <button onClick={() => setShowRevenue(!showRevenue)} className={`px-3 py-1 text-xs rounded border transition-colors ${showRevenue ? (theme === 'cute' ? 'bg-pink-50 text-pink-700 border-pink-200' : 'bg-blue-50 text-blue-700 border-blue-200') : 'text-gray-500'}`}>Revenue</button>
-                          <button onClick={() => setShowSpend(!showSpend)} className={`px-3 py-1 text-xs rounded border transition-colors ${showSpend ? (theme === 'cute' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200') : 'text-gray-500'}`}>Spend</button>
-                          <button onClick={() => setShowPurchases(!showPurchases)} className={`px-3 py-1 text-xs rounded border transition-colors ${showPurchases ? (theme === 'cute' ? 'bg-teal-50 text-teal-700 border-teal-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200') : 'text-gray-500'}`}>Purchases</button>
-                          <button onClick={() => setShowRoas(!showRoas)} className={`px-3 py-1 text-xs rounded border transition-colors ${showRoas ? (theme === 'cute' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-orange-50 text-orange-700 border-orange-200') : 'text-gray-500'}`}>ROAS</button>
-                        </div>
-                      </div>
-                   </div>
-                   <div className="h-[400px]">
-                     <ResponsiveContainer width="100%" height="100%">
-                       <ComposedChart data={processedData}>
-                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={themeColors.grid} />
-                         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} dy={10} />
-                         <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} tickFormatter={(val) => `$${formatNumber(val)}`} />
-                         <YAxis yAxisId="right" orientation="right" hide={!showRoas && !showPurchases} axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} />
-                         <Tooltip content={(props) => <CustomChartTooltip {...props} theme={theme} />} />
-                         <Legend wrapperStyle={{paddingTop: "40px"}} />
-                         
-                         {chartType === 'area' ? (
-                           <>
-                             {showRevenue && <Area yAxisId="left" type="monotone" dataKey="revenue" name="Revenue" stroke={themeColors.revenue} fill={themeColors.revenue} fillOpacity={0.1} strokeWidth={3} />}
-                             {showSpend && <Area yAxisId="left" type="monotone" dataKey="spend" name="Spend" stroke={themeColors.spend} fill={themeColors.spend} fillOpacity={0.1} strokeWidth={2} />}
-                           </>
-                         ) : (
-                           <>
-                             {showRevenue && <Bar yAxisId="left" dataKey="revenue" name="Revenue" fill={themeColors.revenue} radius={[4, 4, 0, 0]} />}
-                             {showSpend && <Bar yAxisId="left" dataKey="spend" name="Spend" fill={themeColors.spend} radius={[4, 4, 0, 0]} />}
-                           </>
-                         )}
-                         {showPurchases && <Bar yAxisId="right" dataKey="conversions" name="Purchases" fill={themeColors.purchases} radius={[4, 4, 0, 0]} barSize={10} />}
-                         {showRoas && <Line yAxisId="right" type="monotone" dataKey="roas" name="ROAS" stroke={themeColors.roas} strokeWidth={2} dot={{r: 4}} />}
-                       </ComposedChart>
-                     </ResponsiveContainer>
-                   </div>
-                </div>
-              </div>
+    if (klaviyoData && klaviyoData.trend) {
+        klaviyoCampaigns = klaviyoData.campaigns;
+        
+        Object.entries(klaviyoData.trend).forEach(([date, val]) => {
+             const entry = getOrInitDate(date);
+             entry.klaviyo.revenue = val.rev;
+             entry.klaviyo.conversions = val.count;
+             entry.revenue += val.rev;
+             entry.conversions += val.count;
+        });
+    }
+    
+    finalTrend.sort((a,b) => new Date(a.dateObj) - new Date(b.dateObj));
+    finalTrend = finalTrend.map(item => ({
+         ...item,
+         roas: item.spend ? (item.revenue/item.spend).toFixed(2) : 0,
+         facebook: { ...item.facebook, roas: item.facebook?.spend ? (item.facebook.revenue/item.facebook.spend).toFixed(2) : 0 },
+         google: { ...item.google, roas: item.google?.spend ? (item.google.revenue/item.google.spend).toFixed(2) : 0 },
+         pinterest: { ...item.pinterest, roas: item.pinterest?.spend ? (item.pinterest.revenue/item.pinterest.spend).toFixed(2) : 0 },
+         klaviyo: { ...item.klaviyo, roas: 0 }
+    }));
+  }
 
-              <div className="grid grid-cols-1 gap-8">
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
-                    <CampaignTable data={apiData.campaigns.facebook} theme={theme} />
-                 </div>
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Search className={`w-5 h-5 ${theme === 'cute' ? 'text-orange-500' : 'text-orange-600'}`} /><h3 className="font-bold">Google Ads</h3></div>
-                    <CampaignTable data={apiData.campaigns.google} theme={theme} />
-                 </div>
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Pin className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-red-600'}`} /><h3 className="font-bold">Pinterest Ads</h3></div>
-                    <CampaignTable data={apiData.campaigns.pinterest} theme={theme} />
-                 </div>
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Email</h3></div>
-                    <CampaignTable data={apiData.campaigns.klaviyo} theme={theme} isKlaviyo={true} />
-                 </div>
-              </div>
-
-              <DebugPanel debug={apiData.debug} />
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+  return NextResponse.json({
+    source, debug: debugLog, trend: finalTrend, campaigns: { facebook: fbCampaigns, google: googleCampaigns, pinterest: pinterestCampaigns, klaviyo: klaviyoCampaigns }, dateRange: { start: startDate, end: endDate }
+  });
 }
