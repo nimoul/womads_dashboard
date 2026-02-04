@@ -89,7 +89,7 @@ const DateRangeChip = ({ start, end, theme }) => {
   const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return (
     <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
-       ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}
+        ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}
     `}>
       <Calendar className="w-3 h-3" />
       <span>{f(start)} - {f(end)}</span>
@@ -238,9 +238,10 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
   </div>
 );
 
-const CampaignTable = ({ data, theme, isKlaviyo }) => {
+const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active items found.</div>;
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
+  const formatDate = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '-';
 
   return (
     <div className="overflow-x-auto">
@@ -250,16 +251,28 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
             {/* WIDENED COLUMN for Campaign Name */}
-            <th className="py-3 pl-4 font-bold w-[40%]">{isKlaviyo ? 'Name' : 'Campaign'}</th>
+            <th className="py-3 pl-4 font-bold w-[40%]">{isFlow ? 'Flow Name' : (isKlaviyo ? 'Campaign' : 'Campaign')}</th>
             {isKlaviyo ? (
-                <>
-                  <th className="py-3 text-right font-bold">Status</th>
-                  <th className="py-3 text-right font-bold">Open Rate</th>
-                  <th className="py-3 text-right font-bold">Click Rate</th>
-                  <th className="py-3 text-right font-bold">Orders</th>
-                  <th className="py-3 text-right pr-4 font-bold">Revenue</th>
-                </>
+                isFlow ? (
+                  // FLOWS HEADERS
+                  <>
+                     <th className="py-3 text-right font-bold">Status</th>
+                     <th className="py-3 text-right font-bold">Last Updated</th>
+                     <th className="py-3 text-right font-bold">Rev / Recip</th>
+                     <th className="py-3 text-right pr-4 font-bold">Revenue</th>
+                  </>
+                ) : (
+                  // CAMPAIGN HEADERS
+                  <>
+                    <th className="py-3 text-right font-bold">Status</th>
+                    <th className="py-3 text-right font-bold">Send Date</th>
+                    <th className="py-3 text-right font-bold">Open Rate</th>
+                    <th className="py-3 text-right font-bold">Click Rate</th>
+                    <th className="py-3 text-right pr-4 font-bold">Revenue</th>
+                  </>
+                )
             ) : (
+                // AD PLATFORM HEADERS
                 <>
                   <th className="py-3 text-right font-bold">Spend</th>
                   <th className="py-3 text-right font-bold">CTR</th>
@@ -280,14 +293,30 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
             `}>
               <td className="py-4 pl-4 font-medium break-words">{row.name}</td>
               {isKlaviyo ? (
-                  <>
-                    <td className="py-4 text-right tabular-nums text-xs font-semibold">{row.status}</td>
-                    <td className="py-4 text-right tabular-nums">{row.openRate}%</td>
-                    <td className="py-4 text-right tabular-nums">{row.clickRate}%</td>
-                    <td className="py-4 text-right tabular-nums">{row.purchases}</td>
-                    <td className="py-4 text-right pr-4 tabular-nums">{fmt(row.purchaseConversionValue)}</td>
-                  </>
+                  isFlow ? (
+                     // FLOW ROWS
+                     <>
+                        <td className="py-4 text-right tabular-nums text-xs font-semibold">
+                            <span className="px-2 py-1 bg-green-100 text-green-700 rounded-full text-[10px] uppercase">{row.status}</span>
+                        </td>
+                        <td className="py-4 text-right tabular-nums text-xs">{formatDate(row.updated)}</td>
+                        <td className="py-4 text-right tabular-nums">{fmt(row.revenuePerRecipient)}</td>
+                        <td className="py-4 text-right pr-4 tabular-nums font-bold">{fmt(row.purchaseConversionValue)}</td>
+                     </>
+                  ) : (
+                     // CAMPAIGN ROWS
+                     <>
+                        <td className="py-4 text-right tabular-nums text-xs font-semibold">
+                            <span className="px-2 py-1 bg-gray-100 text-gray-600 rounded-full text-[10px] uppercase">{row.status}</span>
+                        </td>
+                        <td className="py-4 text-right tabular-nums text-xs">{formatDate(row.sendDate)}</td>
+                        <td className="py-4 text-right tabular-nums">{row.openRate}%</td>
+                        <td className="py-4 text-right tabular-nums">{row.clickRate}%</td>
+                        <td className="py-4 text-right pr-4 tabular-nums font-bold">{fmt(row.purchaseConversionValue)}</td>
+                     </>
+                  )
               ) : (
+                  // AD PLATFORM ROWS
                   <>
                     <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
                     <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
@@ -594,12 +623,14 @@ export default function Home() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8 mt-8">
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
+                    {/* Added isKlaviyo={true} */}
                     <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
                     <RawDataViewer title="Campaigns" data={apiData.campaigns.klaviyoCampaigns} trace={apiData.debug?.klaviyo?.trace?.campaignRaw} />
                  </div>
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
-                    <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} />
+                    {/* Added isKlaviyo={true} and isFlow={true} */}
+                    <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} isFlow={true} />
                     <RawDataViewer title="Flows" data={apiData.campaigns.klaviyoFlows} trace={apiData.debug?.klaviyo?.trace?.flowRaw} />
                  </div>
               </div>
