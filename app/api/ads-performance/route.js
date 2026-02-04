@@ -187,35 +187,38 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (FIXED FOR REVENUE/PURCHASES) ---
+    // --- KLAVIYO (REVISED FOR "PLACED ORDER" ZERO ISSUE) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
 
       try {
-        // 1. Metric Discovery
+        // 1. Metric Discovery (Robust)
         let salesId = null;
         let metricName = "Unknown";
         
+        // Fetch metrics to find the correct "Placed Order" ID
         let allMetrics = await fetchAllKlaviyoItems('https://a.klaviyo.com/api/metrics/', kHeaders);
         
-        // Strictly look for "Placed Order" first as per screenshot
+        // Strict Search for "Placed Order" (Standard for Shopify/BigCommerce)
         let candidate = allMetrics.find(m => m.attributes.name === "Placed Order");
         
+        // Fallback: "Ordered Product" (Common alternative)
         if (!candidate) candidate = allMetrics.find(m => m.attributes.name === "Ordered Product");
-        if (!candidate) candidate = allMetrics.find(m => m.attributes.name.toLowerCase().includes("revenue"));
         
         if (candidate) { 
             salesId = candidate.id; 
             metricName = candidate.attributes.name;
-            debugLog.klaviyo.logs.push(`Found Metric: ${metricName} (${salesId})`);
+            debugLog.klaviyo.logs.push(`Success: Found Metric "${metricName}" (ID: ${salesId})`);
         } else {
             debugLog.klaviyo.status = "Metric Missing"; 
+            debugLog.klaviyo.logs.push("Error: Could not find 'Placed Order' or 'Ordered Product' metric.");
             return null; 
         }
         
         // 2. Fetch Aggregates & Lists
         const [trendRes, allCampaigns, allFlows] = await Promise.all([
+             // Trend uses metric-aggregate (Correct for time-series)
              fetch('https://a.klaviyo.com/api/metric-aggregates/', {
                 method: 'POST', headers: kHeaders,
                 body: JSON.stringify({
@@ -231,14 +234,15 @@ export async function GET(request) {
                     }
                 })
              }),
+             // Get Campaigns (Sent Only)
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,\'email\')&fields[campaign]=name,status,send_time,scheduled_at', kHeaders),
+             // Get Flows (Live Only)
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders)
         ]);
 
         const trendJson = await trendRes.json();
         
-        // 3. Stats Reports (Values Reports)
-        // CRITICAL FIX: Use 'sum_value' for revenue and 'count' for orders
+        // 3. Values Reports (Correct endpoint for Attribution Revenue)
         const [campStatsRes, flowStatsRes] = await Promise.all([
              fetch('https://a.klaviyo.com/api/campaign-values-reports/', {
                  method: 'POST', headers: kHeaders,
@@ -276,20 +280,24 @@ export async function GET(request) {
         debugLog.klaviyo.trace.campaignRaw = campStats;
         debugLog.klaviyo.trace.flowRaw = flowStats;
 
-        // 5. Merge Campaigns (FILTER: Sent)
+        // 5. Merge Campaigns 
         const finalCampaigns = [];
         const cStatsMap = {};
         if (campStats.data?.attributes?.results) {
             campStats.data.attributes.results.forEach(r => {
-                cStatsMap[r.groupings.campaign_id] = r.statistics;
+                // Ensure ID is string to avoid mismatch
+                const cid = String(r.groupings.campaign_id);
+                cStatsMap[cid] = r.statistics;
             });
         }
 
         if (allCampaigns) {
             allCampaigns.forEach(c => {
+                // Include SENT campaigns
                 if (c.attributes.status?.toLowerCase() === 'sent') {
-                    const stats = cStatsMap[c.id] || { sum_value: 0, count: 0 };
-                    // Only include if date is somewhat relevant or just list all sent
+                    const cid = String(c.id);
+                    const stats = cStatsMap[cid] || { sum_value: 0, count: 0 };
+                    
                     finalCampaigns.push({
                         id: c.id,
                         name: c.attributes.name,
@@ -302,21 +310,23 @@ export async function GET(request) {
             });
         }
 
-        // 6. Merge Flows (FILTER: Live)
+        // 6. Merge Flows
         const finalFlows = [];
         const fStatsMap = {};
         if (flowStats.data?.attributes?.results) {
             flowStats.data.attributes.results.forEach(r => {
-                fStatsMap[r.groupings.flow_id] = r.statistics;
+                const fid = String(r.groupings.flow_id);
+                fStatsMap[fid] = r.statistics;
             });
         }
 
         if (allFlows) {
             allFlows.forEach(f => {
+                // Include LIVE flows
                 if (f.attributes.status?.toLowerCase() === 'live') {
-                    const stats = fStatsMap[f.id] || { sum_value: 0, count: 0 };
-                    // Calculate revenue per recipient if possible, but we don't have recipient count in values report easily without a second query.
-                    // For now, we focus on Revenue (sum_value) and Purchases (count)
+                    const fid = String(f.id);
+                    const stats = fStatsMap[fid] || { sum_value: 0, count: 0 };
+                    
                     finalFlows.push({
                         id: f.id,
                         name: f.attributes.name,
@@ -324,13 +334,13 @@ export async function GET(request) {
                         updated: f.attributes.updated,
                         purchases: stats.count, 
                         purchaseConversionValue: stats.sum_value,
-                        revenuePerRecipient: 0 // Placeholder as this requires a specific separate query
+                        revenuePerRecipient: 0 
                     });
                 }
             });
         }
 
-        // Process Trend
+        // Process Trend (Chart)
         const dailyTrend = {};
         if (trendJson.data?.attributes?.dates) {
             const dates = trendJson.data.attributes.dates;
