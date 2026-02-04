@@ -75,8 +75,8 @@ async function fetchAllKlaviyoItems(url, headers, debugLogArray) {
     let allItems = [];
     let nextLink = url;
     let pageCount = 0;
-    // Increased limit to 15 pages to catch older campaigns
-    while (nextLink && pageCount < 15) { 
+    // Limit to 10 pages to ensure speed
+    while (nextLink && pageCount < 10) { 
         try {
             const res = await fetch(nextLink, { headers });
             if (!res.ok) {
@@ -151,7 +151,7 @@ export async function GET(request) {
   debugLog.env = { fb: !!fbToken, google: !!gDevToken, pinterest: !!pinToken, klaviyo: !!klaviyoKey };
 
   const [fbData, googleData, pinterestData, klaviyoData] = await Promise.all([
-    // --- FACEBOOK ---
+    // FACEBOOK
     (async () => {
       if (!fbToken || !fbId) return null;
       try {
@@ -168,7 +168,7 @@ export async function GET(request) {
       } catch (e) { debugLog.facebook.status = e.message; return null; }
     })(),
 
-    // --- GOOGLE ---
+    // GOOGLE
     (async () => {
       if (!gCustId) return null;
       const accessToken = await getGoogleAccessToken();
@@ -192,7 +192,7 @@ export async function GET(request) {
       } catch (e) { debugLog.google.status = e.message; return null; }
     })(),
 
-    // --- PINTEREST ---
+    // PINTEREST
     (async () => {
       if (!pinToken || !pinAdAccountId) return null;
       try {
@@ -210,7 +210,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (FIXED & FULLY MAPPED) ---
+    // --- KLAVIYO (SEPARATED FLOWS/CAMPAIGNS WITH GAP FILL) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 
@@ -220,7 +220,14 @@ export async function GET(request) {
           'content-type': 'application/json' 
       };
 
-      const diagnosticData = { errors: [], messagesResolved: 0 };
+      const diagnosticData = {
+          step1_metricFound: null,
+          step2_campaignsCount: 0,
+          step3_messagesWithRevenue: 0,
+          step4_lookupsSuccess: 0,
+          gapFillTriggers: 0,
+          errors: [] 
+      };
 
       try {
         // 1. Metric Discovery
@@ -230,11 +237,12 @@ export async function GET(request) {
         
         if (candidate) { 
             salesId = candidate.id; 
+            diagnosticData.step1_metricFound = { name: candidate.attributes.name, id: salesId };
         } else {
             return { diagnosticData, error: "Metric not found" }; 
         }
         
-        // 2. Prepare Payloads (Standardize Interval & Filter)
+        // 2. Prepare Payloads
         const basePayload = {
             "data": {
                 "type": "metric-aggregate",
@@ -248,21 +256,18 @@ export async function GET(request) {
         };
 
         const campAggPayload = JSON.parse(JSON.stringify(basePayload));
-        campAggPayload.data.attributes.by = ["$attributed_message"]; // Group by Message ID (Not Campaign ID)
+        campAggPayload.data.attributes.by = ["$attributed_message"]; // Campaigns by Message
 
         const flowAggPayload = JSON.parse(JSON.stringify(basePayload));
-        flowAggPayload.data.attributes.by = ["$attributed_flow"]; // Group by Flow ID
+        flowAggPayload.data.attributes.by = ["$attributed_flow"]; // Flows by Flow
 
-        // 3. FETCH DATA (Parallel Execution)
+        // 3. FETCH EVERYTHING
         const fieldsParam = 'fields[campaign]=name,status,send_time,scheduled_at,updated_at';
         
         const [emailCampaigns, smsCampaigns, allFlows, campAggRes, flowAggRes] = await Promise.all([
-             // Campaigns List (Fetch recent ones to build our directory)
              fetchAllKlaviyoItems(`https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,'email')&sort=-updated_at&${fieldsParam}`, kHeaders, debugLog.klaviyo.logs),
              fetchAllKlaviyoItems(`https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,'sms')&sort=-updated_at&${fieldsParam}`, kHeaders, debugLog.klaviyo.logs),
-             // Flows List
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders, debugLog.klaviyo.logs),
-             // Aggregates (Revenue Data)
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(campAggPayload) }),
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(flowAggPayload) })
         ]);
@@ -270,47 +275,41 @@ export async function GET(request) {
         const campAggJson = await campAggRes.json();
         const flowAggJson = await flowAggRes.json();
         
-        // --- PART A: FLOWS PROCESSING ---
+        // --- PROCESS FLOWS (Easy Part) ---
         const flowStatsMap = {};
         if (flowAggJson.data?.attributes?.data) {
             flowAggJson.data.attributes.data.forEach(group => {
                 const flowId = group.dimensions[0];
                 const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
-                if (totalRev > 0 || totalCount > 0) {
-                    flowStatsMap[flowId] = { rev: totalRev, count: totalCount };
-                }
+                flowStatsMap[flowId] = { rev: totalRev, count: totalCount };
             });
         }
-        
         const finalFlows = [];
         if(allFlows) {
             allFlows.forEach(f => {
                 const fStatus = f.attributes.status || 'Draft';
-                const stats = flowStatsMap[f.id];
-                // Only show live flows or flows that generated money in this period
-                if (fStatus.toLowerCase() === 'live' || stats) {
-                    const safeStats = stats || { rev: 0, count: 0 };
+                if (fStatus.toLowerCase() === 'live' || flowStatsMap[f.id]) {
+                    const stats = flowStatsMap[f.id] || { rev: 0, count: 0 };
                     finalFlows.push({
                         id: f.id,
                         name: f.attributes.name,
                         status: 'Live',
                         updated: f.attributes.updated,
-                        purchases: safeStats.count, 
-                        purchaseConversionValue: safeStats.rev
+                        purchases: stats.count, 
+                        purchaseConversionValue: stats.rev
                     });
                 }
             });
         }
-        // Sort flows by revenue
         finalFlows.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
-
-        // --- PART B: CAMPAIGNS PROCESSING (THE CRITICAL FIX) ---
+        // --- PROCESS CAMPAIGNS (Hard Part - The Fix) ---
         
-        // 1. Build a basic directory of CampaignID -> CampaignData from the lists we fetched.
+        // A. Build Map from Initial Fetch
         const campaignMap = {}; 
         const allCampaignsRaw = [...(emailCampaigns || []), ...(smsCampaigns || [])];
+        diagnosticData.step2_campaignsCount = allCampaignsRaw.length;
         
         allCampaignsRaw.forEach(c => {
              let rawStatus = c.attributes.status || 'Unknown';
@@ -325,77 +324,71 @@ export async function GET(request) {
              };
         });
 
-        // 2. Identify Revenue Messages.
-        // We have revenue grouped by "Message ID". We need to map that to "Campaign ID".
-        const revenueItems = []; // { messageId, totalRev, totalCount }
-
+        // B. Identify Revenue Messages
+        const revenueItems = []; // { messageId, rev, count }
         if (campAggJson.data?.attributes?.data) {
             campAggJson.data.attributes.data.forEach(group => {
                 const messageId = group.dimensions[0];
                 const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
-                
-                // Only care if it generated meaningful data
                 if ((totalRev > 0 || totalCount > 0) && messageId && messageId.length > 5) {
-                    revenueItems.push({ messageId, totalRev, totalCount });
+                    revenueItems.push({ messageId, rev: totalRev, count: totalCount });
                 }
             });
         }
+        diagnosticData.step3_messagesWithRevenue = revenueItems.length;
 
-        // 3. THE BRIDGE: Resolve MessageID -> CampaignID
-        // This is the step that fixes "Unmapped". We loop through every message that made money.
+        // C. MAP & GAP FILL (Fixing Unmapped)
         await Promise.all(revenueItems.map(async (item) => {
             try {
-                // Fetch the message details to get the parent campaign ID.
+                // 1. Get Campaign ID from Message ID
                 const msgRes = await fetch(`https://a.klaviyo.com/api/campaign-messages/${item.messageId}/?include=campaign`, { headers: kHeaders });
-                if (msgRes.ok) {
-                    const msgJson = await msgRes.json();
-                    const parentId = msgJson.data?.relationships?.campaign?.data?.id;
-                    
-                    if (parentId) {
-                        // SCENARIO 1: We already have this campaign in our list (recent campaign)
-                        if (campaignMap[parentId]) {
-                            campaignMap[parentId].purchases += item.totalCount;
-                            campaignMap[parentId].purchaseConversionValue += item.totalRev;
-                            diagnosticData.messagesResolved++;
-                        } 
-                        // SCENARIO 2: Orphaned Campaign (Old campaign not in our recent fetch list)
-                        // We must fetch its name now, otherwise it will be "Unmapped"
-                        else {
-                             const campDetailsRes = await fetch(`https://a.klaviyo.com/api/campaigns/${parentId}/`, { headers: kHeaders });
-                             if (campDetailsRes.ok) {
-                                 const campDetails = await campDetailsRes.json();
-                                 campaignMap[parentId] = {
-                                     id: parentId,
-                                     name: campDetails.data.attributes.name, // Correct name retrieved
-                                     status: 'Archived', // Usually older campaigns are Sent/Archived
-                                     sendDate: campDetails.data.attributes.send_time || campDetails.data.attributes.updated_at,
-                                     purchases: item.totalCount,
-                                     purchaseConversionValue: item.totalRev
-                                 };
-                             }
+                if (!msgRes.ok) return;
+                const msgJson = await msgRes.json();
+                const parentId = msgJson.data?.relationships?.campaign?.data?.id;
+
+                if (parentId) {
+                    // 2. CHECK: Do we have this campaign in our map?
+                    if (!campaignMap[parentId]) {
+                        // GAP FILL: Fetch it now!
+                        diagnosticData.gapFillTriggers++;
+                        const campRes = await fetch(`https://a.klaviyo.com/api/campaigns/${parentId}/`, { headers: kHeaders });
+                        if (campRes.ok) {
+                            const campJson = await campRes.json();
+                            const d = campJson.data;
+                            campaignMap[parentId] = {
+                                id: parentId,
+                                name: d.attributes.name,
+                                status: d.attributes.status,
+                                sendDate: d.attributes.send_time || d.attributes.updated_at,
+                                purchases: 0, 
+                                purchaseConversionValue: 0
+                            };
                         }
+                    }
+
+                    // 3. ASSIGN REVENUE (Now safe because we filled the gap)
+                    if (campaignMap[parentId]) {
+                        campaignMap[parentId].purchases += item.count;
+                        campaignMap[parentId].purchaseConversionValue += item.rev;
+                        diagnosticData.step4_lookupsSuccess++;
                     }
                 }
             } catch (err) {
-                // Fail silently for individual message lookup errors so we don't crash the whole report
-                console.error("Error mapping message:", item.messageId, err);
+                // Ignore single failures
             }
         }));
 
-        // 4. Convert Map to Array & Filter
+        // D. Final List
         const finalCampaignsList = Object.values(campaignMap).filter(c => 
-            // Show if it made money OR if it was recently sent/sending
             c.purchaseConversionValue > 0 || c.status === 'Sent' || c.status === 'Sending' || c.status === 'Scheduled'
         );
         finalCampaignsList.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
-        // --- PART C: TRENDS ---
+        // --- TREND DATA ---
         const dailyTrend = {};
         if (campAggJson.data?.attributes?.dates) {
             const dates = campAggJson.data.attributes.dates;
-            
-            // Add Campaign Revenue to Trend
             campAggJson.data.attributes.data.forEach(item => {
                  item.measurements.sum_value.forEach((val, idx) => {
                      const dateKey = dates[idx].split('T')[0];
@@ -404,8 +397,6 @@ export async function GET(request) {
                      dailyTrend[dateKey].count += item.measurements.count[idx];
                  });
             });
-
-            // Add Flow Revenue to Trend
             if (flowAggJson.data?.attributes?.data) {
                 flowAggJson.data.attributes.data.forEach(item => {
                       item.measurements.sum_value.forEach((val, idx) => {
@@ -429,7 +420,7 @@ export async function GET(request) {
     })()
   ]);
 
-  // --- FINAL MERGE ---
+  // --- MERGE ---
   let finalTrend = [];
   let fbCampaigns = [];
   let googleCampaigns = [];
