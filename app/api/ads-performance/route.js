@@ -187,72 +187,32 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (SMART METRIC PROBE) ---
+    // --- KLAVIYO (FIXED FOR REVENUE/PURCHASES) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
 
       try {
-        // 1. Metric Discovery (PROBE METHOD)
+        // 1. Metric Discovery
         let salesId = null;
         let metricName = "Unknown";
         
-        // Fetch ALL metrics
         let allMetrics = await fetchAllKlaviyoItems('https://a.klaviyo.com/api/metrics/', kHeaders);
         
-        // Find ALL candidates named "Placed Order"
-        let candidates = allMetrics.filter(m => m.attributes.name === "Placed Order");
-        if (candidates.length === 0) candidates = allMetrics.filter(m => m.attributes.name === "Ordered Product");
+        // Strictly look for "Placed Order" first as per screenshot
+        let candidate = allMetrics.find(m => m.attributes.name === "Placed Order");
         
-        if (candidates.length === 0) {
-             debugLog.klaviyo.logs.push("Fatal: No 'Placed Order' or 'Ordered Product' metric found.");
-             return null;
+        if (!candidate) candidate = allMetrics.find(m => m.attributes.name === "Ordered Product");
+        if (!candidate) candidate = allMetrics.find(m => m.attributes.name.toLowerCase().includes("revenue"));
+        
+        if (candidate) { 
+            salesId = candidate.id; 
+            metricName = candidate.attributes.name;
+            debugLog.klaviyo.logs.push(`Found Metric: ${metricName} (${salesId})`);
+        } else {
+            debugLog.klaviyo.status = "Metric Missing"; 
+            return null; 
         }
-
-        debugLog.klaviyo.logs.push(`Found ${candidates.length} candidates for Placed Order.`);
-
-        // PROBE: Check which candidate actually has data in the last 30 days
-        let winningCandidate = candidates[0];
-        let maxCount = -1;
-
-        if (candidates.length > 1) {
-            // Check last 30 days for each candidate
-            const probeStart = new Date();
-            probeStart.setDate(probeStart.getDate() - 30);
-            const probeStartStr = probeStart.toISOString().split('T')[0];
-            const probeEndStr = new Date().toISOString().split('T')[0];
-
-            for (const cand of candidates) {
-                try {
-                    const probeRes = await fetch('https://a.klaviyo.com/api/metric-aggregates/', {
-                        method: 'POST', headers: kHeaders,
-                        body: JSON.stringify({
-                            "data": {
-                                "type": "metric-aggregate",
-                                "attributes": {
-                                    "metric_id": cand.id,
-                                    "interval": "month",
-                                    "measurements": ["count"],
-                                    "filter": [`greater-or-equal(datetime,${probeStartStr}T00:00:00)`,`less-than(datetime,${probeEndStr}T23:59:59)`]
-                                }
-                            }
-                        })
-                    });
-                    const probeJson = await probeRes.json();
-                    const count = probeJson.data?.attributes?.data?.[0]?.measurements?.count?.[0] || 0;
-                    debugLog.klaviyo.logs.push(`Candidate ${cand.id} count: ${count}`);
-                    
-                    if (count > maxCount) {
-                        maxCount = count;
-                        winningCandidate = cand;
-                    }
-                } catch(e) {}
-            }
-        }
-
-        salesId = winningCandidate.id;
-        metricName = winningCandidate.attributes.name;
-        debugLog.klaviyo.logs.push(`WINNER: ${metricName} (${salesId})`);
         
         // 2. Fetch Aggregates & Lists
         const [trendRes, allCampaigns, allFlows] = await Promise.all([
@@ -277,12 +237,8 @@ export async function GET(request) {
 
         const trendJson = await trendRes.json();
         
-        // 3. Stats Reports (Wide range to ensure data visibility)
-        const reportStart = new Date();
-        reportStart.setDate(reportStart.getDate() - 90); 
-        const reportStartStr = reportStart.toISOString().split('T')[0];
-        const reportEndStr = new Date().toISOString().split('T')[0];
-
+        // 3. Stats Reports (Values Reports)
+        // CRITICAL FIX: Use 'sum_value' for revenue and 'count' for orders
         const [campStatsRes, flowStatsRes] = await Promise.all([
              fetch('https://a.klaviyo.com/api/campaign-values-reports/', {
                  method: 'POST', headers: kHeaders,
@@ -290,8 +246,8 @@ export async function GET(request) {
                      "data": {
                          "type": "campaign-values-report",
                          "attributes": {
-                             "timeframe": { "start": `${reportStartStr}T00:00:00`, "end": `${reportEndStr}T23:59:59` },
-                             "statistics": ["conversion_value", "count"], 
+                             "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
+                             "statistics": ["sum_value", "count"], 
                              "group_by": ["campaign_id"],
                              "conversion_metric_id": salesId
                          }
@@ -304,8 +260,8 @@ export async function GET(request) {
                      "data": {
                          "type": "flow-values-report",
                          "attributes": {
-                             "timeframe": { "start": `${reportStartStr}T00:00:00`, "end": `${reportEndStr}T23:59:59` },
-                             "statistics": ["conversion_value", "unique_recipients"],
+                             "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
+                             "statistics": ["sum_value", "count"],
                              "group_by": ["flow_id"],
                              "conversion_metric_id": salesId
                          }
@@ -317,6 +273,9 @@ export async function GET(request) {
         const campStats = await campStatsRes.json();
         const flowStats = await flowStatsRes.json();
         
+        debugLog.klaviyo.trace.campaignRaw = campStats;
+        debugLog.klaviyo.trace.flowRaw = flowStats;
+
         // 5. Merge Campaigns (FILTER: Sent)
         const finalCampaigns = [];
         const cStatsMap = {};
@@ -329,14 +288,15 @@ export async function GET(request) {
         if (allCampaigns) {
             allCampaigns.forEach(c => {
                 if (c.attributes.status?.toLowerCase() === 'sent') {
-                    const stats = cStatsMap[c.id] || { conversion_value: 0, count: 0 };
+                    const stats = cStatsMap[c.id] || { sum_value: 0, count: 0 };
+                    // Only include if date is somewhat relevant or just list all sent
                     finalCampaigns.push({
                         id: c.id,
                         name: c.attributes.name,
                         status: 'Sent',
                         sendDate: c.attributes.send_time || c.attributes.scheduled_at,
                         purchases: stats.count,
-                        purchaseConversionValue: stats.conversion_value
+                        purchaseConversionValue: stats.sum_value
                     });
                 }
             });
@@ -354,16 +314,17 @@ export async function GET(request) {
         if (allFlows) {
             allFlows.forEach(f => {
                 if (f.attributes.status?.toLowerCase() === 'live') {
-                    const stats = fStatsMap[f.id] || { conversion_value: 0, unique_recipients: 0 };
-                    const rpr = stats.unique_recipients > 0 ? (stats.conversion_value / stats.unique_recipients) : 0;
+                    const stats = fStatsMap[f.id] || { sum_value: 0, count: 0 };
+                    // Calculate revenue per recipient if possible, but we don't have recipient count in values report easily without a second query.
+                    // For now, we focus on Revenue (sum_value) and Purchases (count)
                     finalFlows.push({
                         id: f.id,
                         name: f.attributes.name,
                         status: 'Live',
                         updated: f.attributes.updated,
-                        purchases: 0, 
-                        purchaseConversionValue: stats.conversion_value,
-                        revenuePerRecipient: rpr.toFixed(2)
+                        purchases: stats.count, 
+                        purchaseConversionValue: stats.sum_value,
+                        revenuePerRecipient: 0 // Placeholder as this requires a specific separate query
                     });
                 }
             });
