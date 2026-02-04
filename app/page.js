@@ -639,24 +639,87 @@ export default function Home() {
     });
   }, [apiData, toggles]);
 
+  // Aggregate totals for the individual platform cards (The Bottom Cards)
+  const platformTotals = useMemo(() => {
+      const sums = {
+          facebook: { revenue: 0, orders: 0, spend: 0 },
+          google: { revenue: 0, orders: 0, spend: 0 },
+          pinterest: { revenue: 0, orders: 0, spend: 0 },
+          klaviyoCampaigns: { revenue: 0, orders: 0, spend: 0 },
+          klaviyoFlows: { revenue: 0, orders: 0, spend: 0 }
+      };
+
+      if (apiData.campaigns.facebook) {
+          apiData.campaigns.facebook.forEach(c => { 
+             sums.facebook.revenue += c.purchaseConversionValue; 
+             sums.facebook.orders += c.purchases;
+             sums.facebook.spend += c.amountSpent;
+          });
+      }
+      if (apiData.campaigns.google) {
+          apiData.campaigns.google.forEach(c => { 
+             sums.google.revenue += c.purchaseConversionValue; 
+             sums.google.orders += c.purchases;
+             sums.google.spend += c.amountSpent;
+          });
+      }
+      if (apiData.campaigns.pinterest) {
+          apiData.campaigns.pinterest.forEach(c => { 
+             sums.pinterest.revenue += c.purchaseConversionValue; 
+             sums.pinterest.orders += c.purchases;
+             sums.pinterest.spend += c.amountSpent;
+          });
+      }
+      if (apiData.campaigns.klaviyoCampaigns) {
+          apiData.campaigns.klaviyoCampaigns.forEach(c => { 
+             sums.klaviyoCampaigns.revenue += c.purchaseConversionValue; 
+             sums.klaviyoCampaigns.orders += c.purchases; 
+          });
+      }
+      if (apiData.campaigns.klaviyoFlows) {
+          apiData.campaigns.klaviyoFlows.forEach(c => { 
+             sums.klaviyoFlows.revenue += c.purchaseConversionValue; 
+             sums.klaviyoFlows.orders += c.purchases; 
+          });
+      }
+      return sums;
+  }, [apiData]);
+
+  // CALCULATE TOP CARDS: SUM OF THE VISIBLE PLATFORM CARDS
+  // This ensures 100% consistency between top summary and bottom details
   const totals = useMemo(() => {
-    const s = processedData.reduce((acc, curr) => acc + curr.spend, 0);
-    const r = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
-    const c = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
-    
-    // CALCULATE GLOBAL ROAS
-    // Requirement: Weighted ROAS of toggled ON PAID platforms only (exclude email)
-    // We must re-calculate totals specifically for the paid platforms that are currently toggled ON
+    let s = 0;
+    let r = 0;
+    let c = 0;
     let paidSpend = 0;
     let paidRevenue = 0;
 
-    if (apiData.trend) {
-        apiData.trend.forEach(day => {
-            if (toggles.facebook) { paidSpend += day.facebook.spend; paidRevenue += day.facebook.revenue; }
-            if (toggles.google) { paidSpend += day.google.spend; paidRevenue += day.google.revenue; }
-            if (toggles.pinterest) { paidSpend += day.pinterest.spend; paidRevenue += day.pinterest.revenue; }
-            // Klaviyo explicitly excluded from ROAS calculation
-        });
+    // Sum active platforms based on List Data (guaranteed consistency)
+    if (toggles.facebook) { 
+        s += platformTotals.facebook.spend; 
+        r += platformTotals.facebook.revenue; 
+        c += platformTotals.facebook.orders;
+        paidSpend += platformTotals.facebook.spend;
+        paidRevenue += platformTotals.facebook.revenue;
+    }
+    if (toggles.google) { 
+        s += platformTotals.google.spend; 
+        r += platformTotals.google.revenue; 
+        c += platformTotals.google.orders;
+        paidSpend += platformTotals.google.spend;
+        paidRevenue += platformTotals.google.revenue;
+    }
+    if (toggles.pinterest) { 
+        s += platformTotals.pinterest.spend; 
+        r += platformTotals.pinterest.revenue; 
+        c += platformTotals.pinterest.orders;
+        paidSpend += platformTotals.pinterest.spend;
+        paidRevenue += platformTotals.pinterest.revenue;
+    }
+    if (toggles.klaviyo) { 
+        // Klaviyo sum of Campaigns + Flows
+        r += (platformTotals.klaviyoCampaigns.revenue + platformTotals.klaviyoFlows.revenue);
+        c += (platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoFlows.orders);
     }
 
     const roas = paidSpend > 0 ? (paidRevenue / paidSpend).toFixed(2) : 0;
@@ -671,35 +734,7 @@ export default function Home() {
         roasGrowth: calculateRoasGrowth(processedData), 
         convGrowth: calculateGrowth(processedData, 'conversions') 
     };
-  }, [processedData, apiData, toggles]);
-
-  // Aggregate totals for the individual platform cards
-  const platformTotals = useMemo(() => {
-      const sums = {
-          facebook: { revenue: 0, orders: 0 },
-          google: { revenue: 0, orders: 0 },
-          pinterest: { revenue: 0, orders: 0 },
-          klaviyoCampaigns: { revenue: 0, orders: 0 },
-          klaviyoFlows: { revenue: 0, orders: 0 }
-      };
-
-      if (apiData.campaigns.facebook) {
-          apiData.campaigns.facebook.forEach(c => { sums.facebook.revenue += c.purchaseConversionValue; sums.facebook.orders += c.purchases; });
-      }
-      if (apiData.campaigns.google) {
-          apiData.campaigns.google.forEach(c => { sums.google.revenue += c.purchaseConversionValue; sums.google.orders += c.purchases; });
-      }
-      if (apiData.campaigns.pinterest) {
-          apiData.campaigns.pinterest.forEach(c => { sums.pinterest.revenue += c.purchaseConversionValue; sums.pinterest.orders += c.purchases; });
-      }
-      if (apiData.campaigns.klaviyoCampaigns) {
-          apiData.campaigns.klaviyoCampaigns.forEach(c => { sums.klaviyoCampaigns.revenue += c.purchaseConversionValue; sums.klaviyoCampaigns.orders += c.purchases; });
-      }
-      if (apiData.campaigns.klaviyoFlows) {
-          apiData.campaigns.klaviyoFlows.forEach(c => { sums.klaviyoFlows.revenue += c.purchaseConversionValue; sums.klaviyoFlows.orders += c.purchases; });
-      }
-      return sums;
-  }, [apiData]);
+  }, [platformTotals, processedData, toggles]);
 
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
