@@ -8,8 +8,7 @@ import {
   ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail
 } from 'lucide-react';
 
-// ... (Helpers and Components from previous step - LoginScreen, MetricCard, etc. keep them) ...
-// INCLUDING CORE COMPONENTS FOR COMPLETENESS
+// --- HELPERS ---
 
 const calculateGrowth = (data, key) => {
   if (!data || data.length < 2) return 0;
@@ -35,21 +34,35 @@ const calculateRoasGrowth = (data) => {
 
 const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val);
 const formatNumber = (val) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val);
-const getTimeLabel = (range) => range === 'Today' ? "TODAY" : range === 'Yesterday' ? "YESTERDAY" : range.toUpperCase();
-const getCompareLabel = (range) => range === 'Today' ? "vs yesterday" : range === 'Yesterday' ? "vs day before" : `vs prev ${range.toLowerCase()}`;
+
+const getTimeLabel = (range) => {
+  if(range === 'Today') return "TODAY";
+  if(range === 'Yesterday') return "YESTERDAY";
+  return range.toUpperCase();
+}
+
+const getCompareLabel = (range) => {
+  if(range === 'Today') return "vs yesterday";
+  if(range === 'Yesterday') return "vs day before";
+  return `vs prev ${range.toLowerCase()}`;
+}
+
+// --- COMPONENTS ---
 
 const DateRangeChip = ({ start, end, theme }) => {
   if (!start || !end) return null;
+  // Use UTC to format based on the string provided by backend to ensure we display exactly what they sent
   const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return (
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}`}>
-      <Calendar className="w-3 h-3" /><span>{f(start)} - {f(end)}</span>
+    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
+       ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}
+    `}>
+      <Calendar className="w-3 h-3" />
+      <span>{f(start)} - {f(end)}</span>
     </div>
   );
 };
 
-// ... CustomDatePicker, LoginScreen, DebugPanel, MetricCard (Same as before) ...
-// (Omitted for brevity, but assume they exist exactly as provided previously)
 const CustomDatePicker = ({ isOpen, onClose, onApply }) => {
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
@@ -73,28 +86,55 @@ const LoginScreen = ({ onLogin }) => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
   const handleSubmit = async (e) => {
-    e.preventDefault(); setLoading(true); setError('');
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    
     try {
-      const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
       const data = await res.json();
-      if (data.success) { onLogin(data.token); } else { setError(data.message || 'Invalid credentials'); }
-    } catch (err) { setError('Connection failed'); } finally { setLoading(false); }
+      
+      if (data.success) {
+        onLogin(data.token);
+      } else {
+        setError(data.message || 'Invalid credentials');
+      }
+    } catch (err) {
+      setError('Connection failed');
+    } finally {
+      setLoading(false);
+    }
   };
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#FDF2F8] relative overflow-hidden font-sans">
-      <style jsx>{`@keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-20px); } 100% { transform: translateY(0px); } } .animate-float { animation: float 6s ease-in-out infinite; }`}</style>
+      <style jsx>{`
+        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-20px); } 100% { transform: translateY(0px); } }
+        @keyframes gradient-x { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+        .animate-float { animation: float 6s ease-in-out infinite; }
+      `}</style>
       <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-purple-200/40 rounded-full blur-[120px] animate-float" />
       <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-pink-200/40 rounded-full blur-[120px] animate-float" style={{animationDelay: '2s'}} />
       <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-sm relative z-10">
-        <div className="flex flex-col items-center mb-8"><img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" /><p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p></div>
+        <div className="flex flex-col items-center mb-8">
+          <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" />
+          <p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p>
+        </div>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-4">
-            <div className="group"><input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 outline-none transition-all" placeholder="Username" /></div>
-            <div className="group"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 outline-none transition-all" placeholder="Password" /></div>
+            <div className="group"><input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Username" /></div>
+            <div className="group"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Password" /></div>
           </div>
           {error && (<div className="p-3 rounded-xl bg-red-50 border border-red-100 text-center animate-pulse"><p className="text-red-500 text-xs font-bold">{error}</p></div>)}
-          <button type="submit" disabled={loading} className="w-full bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-400 text-white font-bold py-4 rounded-2xl shadow-lg shadow-pink-200 transition-all flex justify-center">{loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Enter Dashboard'}</button>
+          <button type="submit" disabled={loading} className="w-full bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-400 hover:to-violet-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-pink-200 transform hover:translate-y-[-2px] hover:shadow-xl transition-all duration-300 flex justify-center items-center">
+            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Enter Dashboard'}
+          </button>
         </form>
         <div className="mt-8 text-center"><p className="text-[10px] text-slate-400 font-medium uppercase tracking-widest">Secured by NIMOUL</p></div>
       </div>
@@ -118,8 +158,23 @@ const DebugPanel = ({ debug }) => {
             <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
             <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
             <div>
-              <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4>
+              <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo Trace</h4>
               <p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p>
+              
+              {/* RAW DEBUG DUMP */}
+              {debug.klaviyo?.trace && (
+                  <div className="mt-3 p-2 bg-gray-900 border border-gray-800 rounded text-[10px] text-gray-500 h-40 overflow-y-auto">
+                      <p className="text-gray-300 font-bold mb-1">Metric: {debug.klaviyo.trace.selectedMetric}</p>
+                      <p className="mb-2">Found Metrics: {debug.klaviyo.trace.scannedMetrics?.join(", ")}</p>
+                      <p className="text-gray-300 font-bold mb-1">API Response Sample:</p>
+                      <pre>{JSON.stringify(debug.klaviyo.trace.apiResponseSample, null, 2)}</pre>
+                  </div>
+              )}
+              {debug.klaviyo?.logs?.length > 0 && (
+                <div className="mt-2 text-gray-600 text-[10px] max-h-20 overflow-y-auto border-t border-gray-800 pt-1">
+                  {debug.klaviyo.logs.map((l, i) => <div key={i}>{l}</div>)}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -130,7 +185,10 @@ const DebugPanel = ({ debug }) => {
 
 const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, timeLabel, compareLabel, theme }) => (
   <div className={`p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border
-    ${theme === 'cute' ? 'bg-white border-pink-100 shadow-pink-100/50' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
+    ${theme === 'cute' 
+      ? 'bg-white border-pink-100 shadow-pink-100/50' 
+      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
+    }
   `}>
     <div className="flex justify-between items-start mb-2">
       <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100'}`}>
@@ -149,12 +207,13 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
          </div>
       </div>
       <h3 className={`text-2xl font-bold my-1 ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{value}</h3>
-      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{compareLabel}</p>
+      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>
+        {compareLabel}
+      </p>
     </div>
   </div>
 );
 
-// --- CAMPAIGN TABLE (Handles Ad Platforms and Klaviyo) ---
 const CampaignTable = ({ data, theme, isKlaviyo }) => {
   if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active items found.</div>;
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
@@ -166,6 +225,7 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
+            {/* WIDENED COLUMN for Campaign Name */}
             <th className="py-3 pl-4 font-bold w-[40%]">{isKlaviyo ? 'Name' : 'Campaign'}</th>
             {isKlaviyo ? (
                 <>
@@ -226,6 +286,7 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
 const CustomChartTooltip = ({ active, payload, label, theme }) => {
   if (!active || !payload) return null;
   const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
+  
   return (
     <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
       <p className="mb-2 font-semibold text-sm">{label}</p>
@@ -247,14 +308,16 @@ export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
   
-  const [theme, setTheme] = useState('cute');
+  // DEFAULTS
+  const [theme, setTheme] = useState('cute'); // Default to Cute
   const [timeRange, setTimeRange] = useState('7D');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  const [platformFilter, setPlatformFilter] = useState('Facebook');
+  const [platformFilter, setPlatformFilter] = useState('Facebook'); // Default to Facebook
   const [chartType, setChartType] = useState('bar'); 
+  // Initial state includes separate klaviyo arrays
   const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [] }, debug: null, dateRange: {} });
   const [loading, setLoading] = useState(false);
   
@@ -264,26 +327,37 @@ export default function Home() {
   const [showPurchases, setShowPurchases] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
 
-  // Mount & Recovery logic (same as before)
+  // 1. Mount & Recover
   useEffect(() => {
     setMounted(true);
     const storedToken = localStorage.getItem('dashboard_token');
     const storedLoginTime = localStorage.getItem('dashboard_login_time');
+    
     if (storedToken && storedLoginTime) {
       const now = Date.now();
       const loginTime = parseInt(storedLoginTime, 10);
-      if (now - loginTime < 24 * 60 * 60 * 1000) { setAuthToken(storedToken); setIsAuthenticated(true); } 
-      else { localStorage.removeItem('dashboard_token'); localStorage.removeItem('dashboard_login_time'); }
+      if (now - loginTime < 24 * 60 * 60 * 1000) {
+        setAuthToken(storedToken);
+        setIsAuthenticated(true);
+      } else {
+        localStorage.removeItem('dashboard_token');
+        localStorage.removeItem('dashboard_login_time');
+      }
     }
+
     const storedTheme = localStorage.getItem('dashboard_theme');
-    if (storedTheme) setTheme(storedTheme);
+    if (storedTheme) {
+      setTheme(storedTheme);
+    }
   }, []);
 
+  // Clock
   useEffect(() => {
     const t = () => setCurrentTime(new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }));
     t(); const i = setInterval(t, 60000); return () => clearInterval(i);
   }, []);
 
+  // API Call
   useEffect(() => {
     if (!isAuthenticated) return;
     const fetchData = async () => {
@@ -301,9 +375,23 @@ export default function Home() {
     fetchData();
   }, [timeRange, isAuthenticated, authToken, customStart, customEnd]);
 
-  const handleLoginSuccess = (token) => { setAuthToken(token); setIsAuthenticated(true); localStorage.setItem('dashboard_token', token); localStorage.setItem('dashboard_login_time', Date.now().toString()); };
-  const handleLogout = () => { setIsAuthenticated(false); setAuthToken(''); localStorage.removeItem('dashboard_token'); localStorage.removeItem('dashboard_login_time'); };
-  const handleTimeRangeClick = (range) => { if (range === 'Custom') { setShowDatePicker(true); } else { setTimeRange(range); setCustomStart(''); setCustomEnd(''); } };
+  const handleLoginSuccess = (token) => {
+    setAuthToken(token);
+    setIsAuthenticated(true);
+    localStorage.setItem('dashboard_token', token);
+    localStorage.setItem('dashboard_login_time', Date.now().toString());
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setAuthToken('');
+    localStorage.removeItem('dashboard_token');
+    localStorage.removeItem('dashboard_login_time');
+  };
+
+  const handleTimeRangeClick = (range) => {
+    if (range === 'Custom') { setShowDatePicker(true); } else { setTimeRange(range); setCustomStart(''); setCustomEnd(''); }
+  };
   const handleCustomDateApply = (start, end) => { setCustomStart(start); setCustomEnd(end); setTimeRange('Custom'); setShowDatePicker(false); };
   
   const processedData = useMemo(() => {
@@ -324,10 +412,18 @@ export default function Home() {
     const r = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
     const c = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
     const roas = s > 0 ? (r / s).toFixed(2) : 0;
-    return { spend: s, revenue: r, roas, conversions: c, spendGrowth: calculateGrowth(processedData, 'spend'), revGrowth: calculateGrowth(processedData, 'revenue'), roasGrowth: calculateRoasGrowth(processedData), convGrowth: calculateGrowth(processedData, 'conversions') };
+    
+    return { 
+      spend: s, revenue: r, roas, conversions: c,
+      spendGrowth: calculateGrowth(processedData, 'spend'),
+      revGrowth: calculateGrowth(processedData, 'revenue'),
+      roasGrowth: calculateRoasGrowth(processedData),
+      convGrowth: calculateGrowth(processedData, 'conversions')
+    };
   }, [processedData]);
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
+  
   const getThemeColors = () => {
     if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
     if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
@@ -415,7 +511,7 @@ export default function Home() {
                 <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
               </div>
 
-              {/* Chart (Same as before) */}
+              {/* Chart Component */}
               <div className="grid grid-cols-1 mb-10">
                 <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
@@ -482,7 +578,7 @@ export default function Home() {
               </div>
 
               {/* GRID: KLAVIYO CAMPAIGNS & FLOWS */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8 mt-8">
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
