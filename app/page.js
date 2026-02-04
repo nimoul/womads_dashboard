@@ -628,17 +628,18 @@ export default function Home() {
                  </div>
               </div>
 
-              {/* GRID: KLAVIYO CAMPAIGNS & FLOWS */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8 mt-8">
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+              {/* GRID: KLAVIYO CAMPAIGNS & FLOWS - FULL WIDTH */}
+              <div className="flex flex-col gap-8 mb-8 mt-8">
+                 {/* 1. Campaigns Table (Full Width) */}
+                 <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
-                    {/* Added isKlaviyo={true} */}
                     <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
                     <RawDataViewer title="Campaigns" data={apiData.campaigns.klaviyoCampaigns} trace={apiData.debug?.klaviyo?.trace?.campaignRaw} />
                  </div>
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+
+                 {/* 2. Flows Table (Full Width, Stacked Below) */}
+                 <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
-                    {/* Added isKlaviyo={true} and isFlow={true} */}
                     <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} isFlow={true} />
                     <RawDataViewer title="Flows" data={apiData.campaigns.klaviyoFlows} trace={apiData.debug?.klaviyo?.trace?.flowRaw} />
                  </div>
