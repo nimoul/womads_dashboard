@@ -9,7 +9,6 @@ import {
 } from 'lucide-react';
 
 // --- HELPERS ---
-
 const calculateGrowth = (data, key) => {
   if (!data || data.length < 2) return 0;
   const mid = Math.floor(data.length / 2);
@@ -48,6 +47,27 @@ const getCompareLabel = (range) => {
 }
 
 // --- COMPONENTS ---
+
+const RawDataViewer = ({ title, data }) => {
+  const [show, setShow] = useState(false);
+  if (!data) return null;
+  return (
+    <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700">
+      <button 
+        onClick={() => setShow(!show)} 
+        className="text-[10px] uppercase font-bold tracking-wider text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 flex items-center gap-1"
+      >
+        {show ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+        {show ? `Hide ${title} Raw Data` : `Show ${title} Raw Data`}
+      </button>
+      {show && (
+        <pre className="mt-2 p-3 bg-gray-50 dark:bg-gray-900 text-[10px] text-gray-600 dark:text-gray-400 overflow-auto max-h-60 rounded border border-gray-200 dark:border-gray-800 font-mono">
+          {JSON.stringify(data, null, 2)}
+        </pre>
+      )}
+    </div>
+  );
+};
 
 const DateRangeChip = ({ start, end, theme }) => {
   if (!start || !end) return null;
@@ -144,6 +164,7 @@ const LoginScreen = ({ onLogin }) => {
 
 const DebugPanel = ({ debug }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [showRaw, setShowRaw] = useState(false);
   if (!debug) return null;
   return (
     <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden">
@@ -308,16 +329,14 @@ export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
   
-  // DEFAULTS
-  const [theme, setTheme] = useState('cute'); // Default to Cute
+  const [theme, setTheme] = useState('cute');
   const [timeRange, setTimeRange] = useState('7D');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  const [platformFilter, setPlatformFilter] = useState('Facebook'); // Default to Facebook
+  const [platformFilter, setPlatformFilter] = useState('Facebook');
   const [chartType, setChartType] = useState('bar'); 
-  // Initial state includes separate klaviyo arrays
   const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [] }, debug: null, dateRange: {} });
   const [loading, setLoading] = useState(false);
   
@@ -327,7 +346,7 @@ export default function Home() {
   const [showPurchases, setShowPurchases] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
 
-  // 1. Mount & Recover
+  // Mount, Clock, Auth (Keep exactly as before)
   useEffect(() => {
     setMounted(true);
     const storedToken = localStorage.getItem('dashboard_token');
@@ -412,18 +431,10 @@ export default function Home() {
     const r = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
     const c = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
     const roas = s > 0 ? (r / s).toFixed(2) : 0;
-    
-    return { 
-      spend: s, revenue: r, roas, conversions: c,
-      spendGrowth: calculateGrowth(processedData, 'spend'),
-      revGrowth: calculateGrowth(processedData, 'revenue'),
-      roasGrowth: calculateRoasGrowth(processedData),
-      convGrowth: calculateGrowth(processedData, 'conversions')
-    };
+    return { spend: s, revenue: r, roas, conversions: c, spendGrowth: calculateGrowth(processedData, 'spend'), revGrowth: calculateGrowth(processedData, 'revenue'), roasGrowth: calculateRoasGrowth(processedData), convGrowth: calculateGrowth(processedData, 'conversions') };
   }, [processedData]);
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
-  
   const getThemeColors = () => {
     if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
     if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
@@ -511,7 +522,6 @@ export default function Home() {
                 <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
               </div>
 
-              {/* Chart Component */}
               <div className="grid grid-cols-1 mb-10">
                 <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
@@ -582,10 +592,12 @@ export default function Home() {
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
+                    <RawDataViewer title="Campaigns" data={apiData.campaigns.klaviyoCampaigns} />
                  </div>
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} />
+                    <RawDataViewer title="Flows" data={apiData.campaigns.klaviyoFlows} />
                  </div>
               </div>
 
