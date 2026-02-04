@@ -5,7 +5,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -48,31 +48,21 @@ const getCompareLabel = (range) => {
 
 // --- COMPONENTS ---
 
-const ApiInspector = ({ title, request, response, theme }) => {
+const ApiInspector = ({ title, request, response, theme, isError }) => {
   const [isOpen, setIsOpen] = useState(false);
   
   if (!response) return null;
 
-  // Extract keys to show "Schema"
-  const getKeys = (obj) => {
-    if (!obj || !obj.data || !obj.data.attributes || !obj.data.attributes.results) return ["No Results found"];
-    if (obj.data.attributes.results.length === 0) return ["Results array is empty"];
-    const firstItem = obj.data.attributes.results[0];
-    return Object.keys(firstItem.statistics || {}).map(k => `statistics.${k}`);
-  };
-
-  const schemaKeys = getKeys(response);
-  const resultCount = response.data?.attributes?.results?.length || 0;
-
   return (
-    <div className={`mt-4 rounded-lg border overflow-hidden ${theme === 'cute' ? 'border-pink-200 bg-pink-50/50' : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800'}`}>
-        <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-3 text-xs font-bold uppercase tracking-wider text-left">
+    <div className={`mt-2 rounded-lg border overflow-hidden transition-all ${
+        isError 
+        ? 'border-red-200 bg-red-50' 
+        : (theme === 'cute' ? 'border-pink-200 bg-white' : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800')
+    }`}>
+        <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-3 text-xs font-bold uppercase tracking-wider text-left hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
             <div className="flex items-center gap-2">
-                <FileJson className="w-4 h-4" />
-                <span>API Inspector: {title}</span>
-                <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] ${resultCount > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                    {resultCount} Results from Klaviyo
-                </span>
+                {isError ? <X className="w-4 h-4 text-red-500" /> : <FileJson className="w-4 h-4 text-blue-500" />}
+                <span>{title}</span>
             </div>
             {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>
@@ -80,34 +70,127 @@ const ApiInspector = ({ title, request, response, theme }) => {
         {isOpen && (
             <div className="p-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
                 {/* 1. Request Payload */}
-                <div>
-                    <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Payload Sent (Filters)</h5>
-                    <pre className="p-2 text-[10px] font-mono bg-white dark:bg-gray-950 rounded border border-gray-200 dark:border-gray-700 overflow-auto max-h-32">
-                        {JSON.stringify(request, null, 2)}
-                    </pre>
-                </div>
-                
-                {/* 2. Output Schema */}
-                <div>
-                    <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Available Output Fields (Schema)</h5>
-                    <div className="flex flex-wrap gap-2">
-                        {schemaKeys.map(k => (
-                            <span key={k} className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-[10px] font-mono">{k}</span>
-                        ))}
+                {request && (
+                    <div>
+                        <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Request Data</h5>
+                        <pre className="p-2 text-[10px] font-mono bg-white dark:bg-gray-950 rounded border border-gray-200 dark:border-gray-700 overflow-auto max-h-40 whitespace-pre-wrap">
+                            {typeof request === 'string' ? request : JSON.stringify(request, null, 2)}
+                        </pre>
                     </div>
-                </div>
-
-                {/* 3. Raw Response */}
+                )}
+                
+                {/* 2. Raw Response */}
                 <div>
-                    <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Raw Response (Full JSON)</h5>
-                    <pre className="p-2 text-[10px] font-mono bg-white dark:bg-gray-950 rounded border border-gray-200 dark:border-gray-700 overflow-auto max-h-64">
-                        {JSON.stringify(response, null, 2)}
+                    <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Response Data</h5>
+                    <pre className={`p-2 text-[10px] font-mono rounded border overflow-auto max-h-64 ${
+                        isError ? 'bg-red-100 text-red-800 border-red-200' : 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-700'
+                    }`}>
+                        {typeof response === 'string' ? response : JSON.stringify(response, null, 2)}
                     </pre>
                 </div>
             </div>
         )}
     </div>
   );
+};
+
+const KlaviyoDebugTool = ({ theme, authToken }) => {
+    const [campId, setCampId] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [traceData, setTraceData] = useState(null);
+    const [error, setError] = useState('');
+
+    const handleDebug = async () => {
+        if (!campId) return;
+        setLoading(true);
+        setTraceData(null);
+        setError('');
+        
+        try {
+            const res = await fetch(`/api/ads-performance?debug_campaign_id=${campId}`, {
+                headers: { 'Authorization': `Bearer ${authToken}` }
+            });
+            const data = await res.json();
+            if (data.error) setError(data.error);
+            if (data.debugTrace) setTraceData(data.debugTrace);
+        } catch (err) {
+            setError('Failed to fetch debug info');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    return (
+        <div className={`mt-8 p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+            <div className="flex items-center gap-2 mb-4">
+                <Bug className={`w-5 h-5 ${theme === 'cute' ? 'text-purple-500' : 'text-purple-400'}`} />
+                <h3 className="font-bold">Klaviyo Revenue Inspector</h3>
+            </div>
+            <p className="text-xs text-gray-500 mb-4">Enter a specific Campaign ID to trace exactly how the system finds its revenue. This runs a live query against the Klaviyo Reporting API.</p>
+            
+            <div className="flex gap-3 mb-6">
+                <input 
+                    type="text" 
+                    value={campId}
+                    onChange={(e) => setCampId(e.target.value)}
+                    placeholder="Enter Campaign ID (e.g., 01GR...)" 
+                    className={`flex-1 px-4 py-2 rounded-xl border text-sm font-mono outline-none focus:ring-2 
+                        ${theme === 'cute' ? 'bg-pink-50 border-pink-200 focus:ring-pink-300' : 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 focus:ring-blue-500'}
+                    `}
+                />
+                <button 
+                    onClick={handleDebug} 
+                    disabled={loading || !campId}
+                    className={`px-6 py-2 rounded-xl font-bold text-sm flex items-center gap-2 transition-transform active:scale-95 disabled:opacity-50
+                        ${theme === 'cute' ? 'bg-purple-500 text-white shadow-purple-200 shadow-lg' : 'bg-blue-600 text-white'}
+                    `}
+                >
+                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
+                    Get Trace
+                </button>
+            </div>
+
+            {error && (
+                <div className="p-4 mb-4 bg-red-50 border border-red-200 text-red-600 text-sm rounded-xl font-medium">
+                    Error: {error}
+                </div>
+            )}
+
+            {traceData && (
+                <div className="space-y-4 animate-in fade-in slide-in-from-top-4 duration-500">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 border-b pb-2">Execution Trace</h4>
+                    {traceData.map((step, idx) => (
+                        <div key={idx} className="relative pl-6 pb-2 border-l-2 border-gray-200 dark:border-gray-700 last:border-0">
+                            <span className={`absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 flex items-center justify-center text-[8px] font-bold bg-white dark:bg-gray-800
+                                ${step.status === 'error' ? 'border-red-500 text-red-500' : (theme === 'cute' ? 'border-purple-400 text-purple-400' : 'border-blue-500 text-blue-500')}
+                            `}>{idx + 1}</span>
+                            
+                            <div className="mb-1">
+                                <h5 className={`font-bold text-sm ${step.status === 'error' ? 'text-red-500' : ''}`}>{step.name}</h5>
+                                <p className="text-[10px] text-gray-400">{step.description}</p>
+                            </div>
+
+                            <ApiInspector 
+                                title={`${step.method} ${step.endpoint}`} 
+                                request={step.requestPayload} 
+                                response={step.responsePayload} 
+                                theme={theme}
+                                isError={step.status === 'error'}
+                            />
+
+                            {step.extractedData && (
+                                <div className={`mt-2 p-3 rounded-lg text-xs font-mono border
+                                    ${theme === 'cute' ? 'bg-purple-50/50 border-purple-100 text-purple-800' : 'bg-green-50/10 border-green-900/20 text-green-400'}
+                                `}>
+                                    <strong>RESULT:</strong> {JSON.stringify(step.extractedData, null, 2)}
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
 };
 
 const DateRangeChip = ({ start, end, theme }) => {
@@ -277,7 +360,7 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
             {/* WIDENED COLUMN for Name */}
-            <th className="py-3 pl-4 font-bold w-[40%]">{isFlow ? 'Flow Name' : (isKlaviyo ? 'Campaign' : 'Campaign')}</th>
+            <th className="py-3 pl-4 font-bold w-[40%]">{isFlow ? 'Flow Name' : (isKlaviyo ? 'Campaign (ID & Name)' : 'Campaign')}</th>
             {isKlaviyo ? (
                 isFlow ? (
                   // FLOWS HEADERS (FIXED: Added Orders & Revenue)
@@ -316,7 +399,15 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
             <tr key={row.id} className={`border-b transition-colors
                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
             `}>
-              <td className="py-4 pl-4 font-medium break-words">{row.name}</td>
+              {/* UPDATED: Show Campaign ID in front of Name */}
+              <td className="py-4 pl-4 font-medium break-words">
+                  {isKlaviyo && !isFlow && (
+                      <span className="font-mono text-[10px] text-gray-400 mr-2 border border-gray-200 rounded px-1.5 py-0.5 bg-gray-50 select-all">
+                          [{row.id}]
+                      </span>
+                  )}
+                  {row.name}
+              </td>
               {isKlaviyo ? (
                   isFlow ? (
                       // FLOW ROWS
@@ -506,7 +597,6 @@ export default function Home() {
     return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#E5E7EB', text: '#6B7280' };
   };
   const themeColors = getThemeColors();
-  const handleDownloadDebug = () => { if (!apiData.debug) return; const blob = new Blob([JSON.stringify(apiData.debug, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'womads-debug-log.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a); };
 
   if (!mounted) return null;
   if (!isAuthenticated) return <LoginScreen onLogin={handleLoginSuccess} />;
@@ -659,24 +749,8 @@ export default function Home() {
                     <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
                     
-                    {/* --- KLAVIYO DIAGNOSTIC SECTION --- */}
-                    <div className="mt-8 border-t border-gray-200 dark:border-gray-700 pt-6">
-                        <h4 className="text-sm font-bold uppercase text-red-500 mb-3 tracking-wider flex items-center gap-2">
-                           <Terminal className="w-4 h-4" /> 
-                           KLAVIYO DIAGNOSTIC DATA
-                        </h4>
-                        <div className="bg-gray-950 text-green-400 p-6 rounded-xl overflow-auto max-h-[600px] text-xs font-mono shadow-inner border border-gray-800">
-                           {apiData.campaigns.klaviyoDiagnostics ? (
-                               <pre>{JSON.stringify(apiData.campaigns.klaviyoDiagnostics, null, 2)}</pre>
-                           ) : (
-                               <div className="flex flex-col items-center justify-center h-32 text-gray-500">
-                                   <p className="font-bold">NO DIAGNOSTIC DATA AVAILABLE</p>
-                                   <p>Check backend API logs.</p>
-                               </div>
-                           )}
-                        </div>
-                        <p className="text-[10px] text-gray-400 mt-2">Copy the content above and paste it for debugging.</p>
-                    </div>
+                    {/* NEW KLAVIYO DEBUGGER SECTION */}
+                    <KlaviyoDebugTool theme={theme} authToken={authToken} />
                  </div>
 
                  {/* 2. Flows Table (Full Width, Stacked Below) */}
