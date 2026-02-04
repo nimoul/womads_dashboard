@@ -5,7 +5,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -48,35 +48,64 @@ const getCompareLabel = (range) => {
 
 // --- COMPONENTS ---
 
-const RawDataViewer = ({ title, data, trace }) => {
-  const [show, setShow] = useState(false);
+const ApiInspector = ({ title, request, response, theme }) => {
+  const [isOpen, setIsOpen] = useState(false);
   
-  const hasData = data && data.length > 0;
-  const displayContent = hasData ? data : trace;
-  
-  if (!displayContent) return null;
+  if (!response) return null;
 
-  const buttonLabel = hasData ? `Show ${title} Data` : `⚠️ View Raw API Response (${title})`;
+  // Extract keys to show "Schema"
+  const getKeys = (obj) => {
+    if (!obj || !obj.data || !obj.data.attributes || !obj.data.attributes.results) return ["No Results found"];
+    if (obj.data.attributes.results.length === 0) return ["Results array is empty"];
+    const firstItem = obj.data.attributes.results[0];
+    return Object.keys(firstItem.statistics || {}).map(k => `statistics.${k}`);
+  };
+
+  const schemaKeys = getKeys(response);
+  const resultCount = response.data?.attributes?.results?.length || 0;
 
   return (
-    <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700">
-      <button 
-        onClick={() => setShow(!show)} 
-        className="text-[10px] uppercase font-bold tracking-wider text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 flex items-center gap-1"
-      >
-        {show ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-        {show ? `Hide` : buttonLabel}
-      </button>
-      {show && (
-        <div className="mt-2 relative">
-            <div className="absolute top-0 right-0 p-1">
-                <span className="text-[9px] bg-gray-200 dark:bg-gray-800 px-1 rounded text-gray-500">JSON</span>
+    <div className={`mt-4 rounded-lg border overflow-hidden ${theme === 'cute' ? 'border-pink-200 bg-pink-50/50' : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800'}`}>
+        <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-3 text-xs font-bold uppercase tracking-wider text-left">
+            <div className="flex items-center gap-2">
+                <FileJson className="w-4 h-4" />
+                <span>API Inspector: {title}</span>
+                <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] ${resultCount > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                    {resultCount} Results from Klaviyo
+                </span>
             </div>
-            <pre className="p-3 bg-gray-50 dark:bg-gray-900 text-[10px] text-gray-600 dark:text-gray-400 overflow-auto max-h-60 rounded border border-gray-200 dark:border-gray-800 font-mono whitespace-pre-wrap">
-              {JSON.stringify(displayContent, null, 2)}
-            </pre>
-        </div>
-      )}
+            {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </button>
+        
+        {isOpen && (
+            <div className="p-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
+                {/* 1. Request Payload */}
+                <div>
+                    <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Payload Sent (Filters)</h5>
+                    <pre className="p-2 text-[10px] font-mono bg-white dark:bg-gray-950 rounded border border-gray-200 dark:border-gray-700 overflow-auto max-h-32">
+                        {JSON.stringify(request, null, 2)}
+                    </pre>
+                </div>
+                
+                {/* 2. Output Schema */}
+                <div>
+                    <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Available Output Fields (Schema)</h5>
+                    <div className="flex flex-wrap gap-2">
+                        {schemaKeys.map(k => (
+                            <span key={k} className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-[10px] font-mono">{k}</span>
+                        ))}
+                    </div>
+                </div>
+
+                {/* 3. Raw Response */}
+                <div>
+                    <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Raw Response (Full JSON)</h5>
+                    <pre className="p-2 text-[10px] font-mono bg-white dark:bg-gray-950 rounded border border-gray-200 dark:border-gray-700 overflow-auto max-h-64">
+                        {JSON.stringify(response, null, 2)}
+                    </pre>
+                </div>
+            </div>
+        )}
     </div>
   );
 };
@@ -624,14 +653,16 @@ export default function Home() {
                  <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
-                    <RawDataViewer title="Campaigns" data={apiData.campaigns.klaviyoCampaigns} trace={apiData.debug?.klaviyo?.trace?.campaignRaw} />
+                    {/* ADDED: API Inspector for Campaigns */}
+                    <ApiInspector title="Campaign Values Report" request={apiData.debug?.klaviyo?.requests?.campaign} response={apiData.debug?.klaviyo?.responses?.campaignRaw} theme={theme} />
                  </div>
 
                  {/* 2. Flows Table (Full Width, Stacked Below) */}
                  <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} isFlow={true} />
-                    <RawDataViewer title="Flows" data={apiData.campaigns.klaviyoFlows} trace={apiData.debug?.klaviyo?.trace?.flowRaw} />
+                    {/* ADDED: API Inspector for Flows */}
+                    <ApiInspector title="Flow Values Report" request={apiData.debug?.klaviyo?.requests?.flow} response={apiData.debug?.klaviyo?.responses?.flowRaw} theme={theme} />
                  </div>
               </div>
 
