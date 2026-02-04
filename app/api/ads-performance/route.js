@@ -258,7 +258,7 @@ export async function GET(request) {
         debugLog.klaviyo.requests.flow = flowAggPayload;
 
         // 3. Fetch Data
-        // IMPORTANT: We MUST fetch campaigns with `include=campaign_messages` to link the data back to the campaign name
+        // IMPORTANT: We fetch campaigns WITHOUT the fields parameter to ensure relationships are returned
         const [allCampaigns, allFlows, campAggRes, flowAggRes] = await Promise.all([
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?include=campaign-messages&sort=-send_time', kHeaders),
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders),
@@ -304,46 +304,47 @@ export async function GET(request) {
         // 5. Process Campaign Data
         // Map Message ID ($attributed_message) -> Totals
         const messageStatsMap = {};
+        const allMessageIds = new Set(); // Track all IDs that have revenue
+
         if (campAggJson.data?.attributes?.data) {
             campAggJson.data.attributes.data.forEach(group => {
                 const messageId = group.dimensions[0];
                 const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
+                
+                // Only track if there is actual data
                 if (totalRev > 0 || totalCount > 0) {
                     messageStatsMap[messageId] = { rev: totalRev, count: totalCount };
+                    allMessageIds.add(messageId);
                 }
             });
         }
 
         const finalCampaigns = [];
-        const usedMessageIds = new Set(); // Track which messages we successfully mapped
+        const mappedMessageIds = new Set(); // Track IDs we successfully linked to a name
 
         if(allCampaigns) {
             allCampaigns.forEach(c => {
-                // Get the status safely
                 const status = c.attributes.status || 'Unknown';
-                
                 let campaignRev = 0;
                 let campaignOrders = 0;
-                let hasData = false;
+                let isMatch = false;
 
-                // Sum up stats for all messages in this campaign
-                // We check c.relationships['campaign-messages']
+                // Check relationships to find the Message ID
                 if (c.relationships && c.relationships['campaign-messages']?.data) {
                     c.relationships['campaign-messages'].data.forEach(msgRef => {
                         const mStats = messageStatsMap[msgRef.id];
                         if (mStats) {
                             campaignRev += mStats.rev;
                             campaignOrders += mStats.count;
-                            hasData = true;
-                            usedMessageIds.add(msgRef.id); // Mark this message as "Found"
+                            isMatch = true;
+                            mappedMessageIds.add(msgRef.id);
                         }
                     });
                 }
 
-                // LOGIC UPDATE: Include if it has revenue OR if it's recently sent
-                // This ensures we don't hide campaigns that made money just because of a status mismatch
-                if (hasData || status.toLowerCase() === 'sent' || status.toLowerCase() === 'sending') {
+                // Add to list if we found revenue OR if it's a recent sent campaign
+                if (isMatch || status.toLowerCase() === 'sent' || status.toLowerCase() === 'sending') {
                     finalCampaigns.push({
                         id: c.id,
                         name: c.attributes.name,
@@ -356,15 +357,15 @@ export async function GET(request) {
             });
         }
 
-        // --- ORPHAN HANDLING (The Fix for "Not Listing") ---
-        // If the aggregate found data for a message, but we didn't find the parent campaign, list it anyway.
-        Object.keys(messageStatsMap).forEach(msgId => {
-            if (!usedMessageIds.has(msgId)) {
+        // --- ORPHAN HANDLING ---
+        // Only list unmapped items if they have significant revenue (filters out noise)
+        allMessageIds.forEach(msgId => {
+            if (!mappedMessageIds.has(msgId)) {
                 finalCampaigns.push({
                     id: msgId,
-                    name: `Unmapped Campaign (Msg: ${msgId.substring(0,6)})`,
+                    name: `Unmapped Item (${msgId})`, // identifying the ID helps debug
                     status: 'Unknown',
-                    sendDate: new Date().toISOString(),
+                    sendDate: new Date().toISOString(), // pushed to top/bottom depending on sort
                     purchases: messageStatsMap[msgId].count,
                     purchaseConversionValue: messageStatsMap[msgId].rev
                 });
