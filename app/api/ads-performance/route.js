@@ -201,7 +201,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (DIAGNOSTIC & FIX) ---
+    // --- KLAVIYO (CORRECTED) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
@@ -209,21 +209,18 @@ export async function GET(request) {
       try {
         // 1. Metric Discovery
         let salesId = null;
-        let metricName = "Unknown";
-        
         let allMetrics = await fetchAllKlaviyoItems('https://a.klaviyo.com/api/metrics/', kHeaders);
         let candidate = allMetrics.find(m => m.attributes.name === "Placed Order");
         if (!candidate) candidate = allMetrics.find(m => m.attributes.name === "Ordered Product");
         
         if (candidate) { 
             salesId = candidate.id; 
-            metricName = candidate.attributes.name;
-            debugLog.klaviyo.logs.push(`✅ Found Metric: "${metricName}" (ID: ${salesId})`);
         } else {
             return null; 
         }
         
         // 2. Prepare Payloads
+        // Note: This groups by message, which includes Campaigns AND Flows
         const campaignAggPayload = {
             "data": {
                 "type": "metric-aggregate",
@@ -252,9 +249,11 @@ export async function GET(request) {
 
         // 3. Fetch Data
         const [allCampaigns, allFlows, campAggRes, flowAggRes] = await Promise.all([
-             // Fetch campaigns with NO filters to ensure we get everything
+             // Fetch campaigns
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?include=campaign-messages&sort=-send_time', kHeaders),
+             // Fetch flows
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders),
+             // Fetch metrics
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(campaignAggPayload) }),
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(flowAggPayload) })
         ]);
@@ -262,17 +261,7 @@ export async function GET(request) {
         const campAggJson = await campAggRes.json();
         const flowAggJson = await flowAggRes.json();
         
-        // DEBUG: Log the first campaign structure to see if relationships exist
-        if (allCampaigns && allCampaigns.length > 0) {
-            debugLog.klaviyo.logs.push(`🔎 Sample Campaign: ${allCampaigns[0].attributes.name}`);
-            debugLog.klaviyo.logs.push(`   Status: ${allCampaigns[0].attributes.status}`);
-            debugLog.klaviyo.logs.push(`   Has Relationships: ${!!allCampaigns[0].relationships}`);
-            if (allCampaigns[0].relationships) {
-                 debugLog.klaviyo.logs.push(`   Keys: ${Object.keys(allCampaigns[0].relationships).join(', ')}`);
-            }
-        }
-
-        // 4. MAP CAMPAIGNS (The Fix: Map Message IDs to Campaign Objects FIRST)
+        // 4. MAP CAMPAIGNS
         const campaignLookup = {}; // Map<MessageId, CampaignObject>
         const finalCampaigns = [];
         
@@ -285,10 +274,9 @@ export async function GET(request) {
                     sendDate: c.attributes.send_time || c.attributes.scheduled_at || c.attributes.updated_at,
                     purchases: 0,
                     purchaseConversionValue: 0,
-                    isMapped: true // Flag to distinguish from orphans
                 };
                 
-                // Add to final list immediately (so it shows up even with $0)
+                // Add to final list
                 finalCampaigns.push(campaignObj);
 
                 // Map all messages in this campaign to this object
@@ -301,8 +289,9 @@ export async function GET(request) {
         }
 
         // 5. PROCESS REVENUE & LINK TO CAMPAIGNS
-        const usedMessageIds = new Set();
-        
+        // We track which message IDs are actual campaigns to use in the Trend calculation later
+        const validCampaignMessageIds = new Set();
+
         if (campAggJson.data?.attributes?.data) {
             campAggJson.data.attributes.data.forEach(group => {
                 const messageId = group.dimensions[0];
@@ -315,28 +304,16 @@ export async function GET(request) {
                         // Found a match! Add stats to the existing campaign object
                         matchedCampaign.purchases += totalCount;
                         matchedCampaign.purchaseConversionValue += totalRev;
-                        usedMessageIds.add(messageId);
-                    } else {
-                        // ORPHAN: We have revenue, but no matching campaign in the fetched list
-                        // This usually means the campaign is older than the fetch limit (10 pages)
-                        // or it's a legacy ID.
-                        if (messageId && messageId.length > 0) { // Ignore empty IDs
-                             finalCampaigns.push({
-                                id: messageId,
-                                name: `Unmapped Item (${messageId})`,
-                                status: 'Unknown',
-                                sendDate: new Date().toISOString(), // Puts it at the top for visibility
-                                purchases: totalCount,
-                                purchaseConversionValue: totalRev,
-                                isMapped: false
-                            });
-                        }
-                    }
+                        validCampaignMessageIds.add(messageId);
+                    } 
+                    // FIX: Removed the 'else' block here. 
+                    // If it's not in the lookup, it's a Flow Message (or drafted/deleted), 
+                    // so we ignore it to prevent "Unmapped Item" clutter and double counting.
                 }
             });
         }
 
-        // 6. PROCESS FLOWS (Standard Logic)
+        // 6. PROCESS FLOWS
         const flowStatsMap = {};
         if (flowAggJson.data?.attributes?.data) {
             flowAggJson.data.attributes.data.forEach(group => {
@@ -351,45 +328,54 @@ export async function GET(request) {
             allFlows.forEach(f => {
                 if (f.attributes.status?.toLowerCase() === 'live') {
                     const stats = flowStatsMap[f.id] || { rev: 0, count: 0 };
-                    finalFlows.push({
-                        id: f.id,
-                        name: f.attributes.name,
-                        status: 'Live',
-                        updated: f.attributes.updated,
-                        purchases: stats.count, 
-                        purchaseConversionValue: stats.rev
-                    });
+                    // Only show flows with activity or that are live
+                    if (stats.count > 0 || f.attributes.status === 'live') {
+                        finalFlows.push({
+                            id: f.id,
+                            name: f.attributes.name,
+                            status: 'Live',
+                            updated: f.attributes.updated,
+                            purchases: stats.count, 
+                            purchaseConversionValue: stats.rev
+                        });
+                    }
                 }
             });
         }
 
-        // Process Trend
+        // 7. PROCESS TREND (FIXED DOUBLE COUNTING)
         const dailyTrend = {};
         if (campAggJson.data?.attributes?.dates) {
             const dates = campAggJson.data.attributes.dates;
-            // Campaign Revenue
+            
+            // Campaign Revenue ONLY (Filter by Valid IDs)
             campAggJson.data.attributes.data.forEach(item => {
-                 item.measurements.sum_value.forEach((val, idx) => {
-                     const dateKey = dates[idx].split('T')[0];
-                     if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
-                     dailyTrend[dateKey].rev += val;
-                     dailyTrend[dateKey].count += item.measurements.count[idx];
-                 });
-            });
-            // Flow Revenue
-            if (flowAggJson.data?.attributes?.data) {
-                flowAggJson.data.attributes.data.forEach(item => {
+                 const messageId = item.dimensions[0];
+                 // CRITICAL FIX: Only add to trend if we confirmed this Message ID belongs to a Campaign
+                 if (validCampaignMessageIds.has(messageId)) {
                      item.measurements.sum_value.forEach((val, idx) => {
                          const dateKey = dates[idx].split('T')[0];
                          if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
                          dailyTrend[dateKey].rev += val;
                          dailyTrend[dateKey].count += item.measurements.count[idx];
                      });
+                 }
+            });
+
+            // Flow Revenue (Safe to add all, as these are definitely flows)
+            if (flowAggJson.data?.attributes?.data) {
+                flowAggJson.data.attributes.data.forEach(item => {
+                      item.measurements.sum_value.forEach((val, idx) => {
+                          const dateKey = dates[idx].split('T')[0];
+                          if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
+                          dailyTrend[dateKey].rev += val;
+                          dailyTrend[dateKey].count += item.measurements.count[idx];
+                      });
                 });
             }
         }
 
-        // Sort: Revenue first, then Date
+        // Sort: Revenue first
         finalCampaigns.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
         finalFlows.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
