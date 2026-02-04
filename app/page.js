@@ -238,6 +238,7 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
   </div>
 );
 
+
 const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active items found.</div>;
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
@@ -250,29 +251,28 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            {/* WIDENED COLUMN for Campaign Name */}
+            {/* WIDENED COLUMN for Name */}
             <th className="py-3 pl-4 font-bold w-[40%]">{isFlow ? 'Flow Name' : (isKlaviyo ? 'Campaign' : 'Campaign')}</th>
             {isKlaviyo ? (
                 isFlow ? (
                   // FLOWS HEADERS
                   <>
                      <th className="py-3 text-right font-bold">Status</th>
-                     <th className="py-3 text-right font-bold">Last Updated</th>
-                     <th className="py-3 text-right font-bold">Rev / Recip</th>
+                     <th className="py-3 text-right font-bold">Updated</th>
+                     <th className="py-3 text-right font-bold">Rev/Recip</th>
                      <th className="py-3 text-right pr-4 font-bold">Revenue</th>
                   </>
                 ) : (
-                  // CAMPAIGN HEADERS
+                  // CAMPAIGN HEADERS (Updated for Placed Order)
                   <>
                     <th className="py-3 text-right font-bold">Status</th>
                     <th className="py-3 text-right font-bold">Send Date</th>
-                    <th className="py-3 text-right font-bold">Open Rate</th>
-                    <th className="py-3 text-right font-bold">Click Rate</th>
-                    <th className="py-3 text-right pr-4 font-bold">Revenue</th>
+                    {/* Replaced Open Rate with Placed Order Value */}
+                    <th className="py-3 text-right pr-4 font-bold">Placed Order</th>
                   </>
                 )
             ) : (
-                // AD PLATFORM HEADERS
+                // AD PLATFORM HEADERS (Standard)
                 <>
                   <th className="py-3 text-right font-bold">Spend</th>
                   <th className="py-3 text-right font-bold">CTR</th>
@@ -297,11 +297,11 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
                      // FLOW ROWS
                      <>
                         <td className="py-4 text-right tabular-nums text-xs font-semibold">
-                            <span className="px-2 py-1 bg-green-100 text-green-700 rounded-full text-[10px] uppercase">{row.status}</span>
+                            <span className={`px-2 py-1 rounded-full text-[10px] uppercase ${row.status === 'Live' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>{row.status}</span>
                         </td>
                         <td className="py-4 text-right tabular-nums text-xs">{formatDate(row.updated)}</td>
                         <td className="py-4 text-right tabular-nums">{fmt(row.revenuePerRecipient)}</td>
-                        <td className="py-4 text-right pr-4 tabular-nums font-bold">{fmt(row.purchaseConversionValue)}</td>
+                        <td className="py-4 text-right pr-4 tabular-nums font-bold text-emerald-600">{fmt(row.purchaseConversionValue)}</td>
                      </>
                   ) : (
                      // CAMPAIGN ROWS
@@ -310,9 +310,7 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
                             <span className="px-2 py-1 bg-gray-100 text-gray-600 rounded-full text-[10px] uppercase">{row.status}</span>
                         </td>
                         <td className="py-4 text-right tabular-nums text-xs">{formatDate(row.sendDate)}</td>
-                        <td className="py-4 text-right tabular-nums">{row.openRate}%</td>
-                        <td className="py-4 text-right tabular-nums">{row.clickRate}%</td>
-                        <td className="py-4 text-right pr-4 tabular-nums font-bold">{fmt(row.purchaseConversionValue)}</td>
+                        <td className="py-4 text-right pr-4 tabular-nums font-bold text-emerald-600">{fmt(row.purchaseConversionValue)}</td>
                      </>
                   )
               ) : (
@@ -335,6 +333,7 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
     </div>
   );
 };
+
 
 const CustomChartTooltip = ({ active, payload, label, theme }) => {
   if (!active || !payload) return null;
