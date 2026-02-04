@@ -48,9 +48,17 @@ const getCompareLabel = (range) => {
 
 // --- COMPONENTS ---
 
-const RawDataViewer = ({ title, data }) => {
+const RawDataViewer = ({ title, data, trace }) => {
   const [show, setShow] = useState(false);
-  if (!data) return null;
+  
+  // If we have data, show it. If not, fallback to trace (raw API response) for debugging.
+  const hasData = data && data.length > 0;
+  const displayContent = hasData ? data : trace;
+  
+  if (!displayContent) return null;
+
+  const buttonLabel = hasData ? `Show ${title} Data` : `Show Raw API Response (${title})`;
+
   return (
     <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700">
       <button 
@@ -58,11 +66,11 @@ const RawDataViewer = ({ title, data }) => {
         className="text-[10px] uppercase font-bold tracking-wider text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 flex items-center gap-1"
       >
         {show ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-        {show ? `Hide ${title} Raw Data` : `Show ${title} Raw Data`}
+        {show ? `Hide` : buttonLabel}
       </button>
       {show && (
         <pre className="mt-2 p-3 bg-gray-50 dark:bg-gray-900 text-[10px] text-gray-600 dark:text-gray-400 overflow-auto max-h-60 rounded border border-gray-200 dark:border-gray-800 font-mono">
-          {JSON.stringify(data, null, 2)}
+          {JSON.stringify(displayContent, null, 2)}
         </pre>
       )}
     </div>
@@ -71,7 +79,6 @@ const RawDataViewer = ({ title, data }) => {
 
 const DateRangeChip = ({ start, end, theme }) => {
   if (!start || !end) return null;
-  // Use UTC to format based on the string provided by backend to ensure we display exactly what they sent
   const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return (
     <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
@@ -164,7 +171,6 @@ const LoginScreen = ({ onLogin }) => {
 
 const DebugPanel = ({ debug }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [showRaw, setShowRaw] = useState(false);
   if (!debug) return null;
   return (
     <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden">
@@ -179,18 +185,8 @@ const DebugPanel = ({ debug }) => {
             <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
             <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
             <div>
-              <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo Trace</h4>
+              <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4>
               <p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p>
-              
-              {/* RAW DEBUG DUMP */}
-              {debug.klaviyo?.trace && (
-                  <div className="mt-3 p-2 bg-gray-900 border border-gray-800 rounded text-[10px] text-gray-500 h-40 overflow-y-auto">
-                      <p className="text-gray-300 font-bold mb-1">Metric: {debug.klaviyo.trace.selectedMetric}</p>
-                      <p className="mb-2">Found Metrics: {debug.klaviyo.trace.scannedMetrics?.join(", ")}</p>
-                      <p className="text-gray-300 font-bold mb-1">API Response Sample:</p>
-                      <pre>{JSON.stringify(debug.klaviyo.trace.apiResponseSample, null, 2)}</pre>
-                  </div>
-              )}
               {debug.klaviyo?.logs?.length > 0 && (
                 <div className="mt-2 text-gray-600 text-[10px] max-h-20 overflow-y-auto border-t border-gray-800 pt-1">
                   {debug.klaviyo.logs.map((l, i) => <div key={i}>{l}</div>)}
@@ -329,7 +325,8 @@ export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
   
-  const [theme, setTheme] = useState('cute');
+  // DEFAULTS
+  const [theme, setTheme] = useState('cute'); // Default to Cute
   const [timeRange, setTimeRange] = useState('7D');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -337,6 +334,7 @@ export default function Home() {
 
   const [platformFilter, setPlatformFilter] = useState('Facebook');
   const [chartType, setChartType] = useState('bar'); 
+  // Initial state includes separate klaviyo arrays
   const [apiData, setApiData] = useState({ trend: [], campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [] }, debug: null, dateRange: {} });
   const [loading, setLoading] = useState(false);
   
@@ -346,7 +344,7 @@ export default function Home() {
   const [showPurchases, setShowPurchases] = useState(false);
   const [currentTime, setCurrentTime] = useState('');
 
-  // Mount, Clock, Auth (Keep exactly as before)
+  // 1. Mount & Recover
   useEffect(() => {
     setMounted(true);
     const storedToken = localStorage.getItem('dashboard_token');
@@ -592,12 +590,14 @@ export default function Home() {
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
-                    <RawDataViewer title="Campaigns" data={apiData.campaigns.klaviyoCampaigns} />
+                    {/* ADDED RAW DATA VIEWER */}
+                    <RawDataViewer title="Campaigns" data={apiData.campaigns.klaviyoCampaigns} debug={apiData.debug} />
                  </div>
                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} />
-                    <RawDataViewer title="Flows" data={apiData.campaigns.klaviyoFlows} />
+                    {/* ADDED RAW DATA VIEWER */}
+                    <RawDataViewer title="Flows" data={apiData.campaigns.klaviyoFlows} debug={apiData.debug} />
                  </div>
               </div>
 
