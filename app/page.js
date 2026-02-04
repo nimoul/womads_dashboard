@@ -8,8 +8,8 @@ import {
   ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail
 } from 'lucide-react';
 
-// ... (Helpers and Components similar to before, preserving Login and UI logic) ...
-// RE-INCLUDING FULL HELPERS AND COMPONENTS FOR COMPLETENESS
+// --- HELPERS & COMPONENTS (Identical to previous, ensuring full feature set) ---
+// (Copying full helper functions and components from previous step for completeness)
 
 const calculateGrowth = (data, key) => {
   if (!data || data.length < 2) return 0;
@@ -98,7 +98,7 @@ const LoginScreen = ({ onLogin }) => {
       <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-purple-200/40 rounded-full blur-[120px] animate-float" />
       <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-pink-200/40 rounded-full blur-[120px] animate-float" style={{animationDelay: '2s'}} />
       <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-sm relative z-10">
-        <div className="flex flex-col items-center mb-8"><img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain" /><p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p></div>
+        <div className="flex flex-col items-center mb-8"><img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" /><p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p></div>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-4">
             <div className="group"><input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 outline-none transition-all" placeholder="Username" /></div>
@@ -177,9 +177,10 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
           <tr className={`border-b text-xs uppercase tracking-wide
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
-            <th className="py-3 pl-4 font-bold w-[40%]">{isKlaviyo ? 'Campaign/Flow Name' : 'Campaign'}</th>
+            <th className="py-3 pl-4 font-bold w-[40%]">{isKlaviyo ? 'Campaign/Flow' : 'Campaign'}</th>
             {isKlaviyo ? (
                 <>
+                  <th className="py-3 text-right font-bold">Status</th>
                   <th className="py-3 text-right font-bold">Type</th>
                   <th className="py-3 text-right font-bold">Open Rate</th>
                   <th className="py-3 text-right font-bold">Click Rate</th>
@@ -208,6 +209,7 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
               <td className="py-4 pl-4 font-medium break-words">{row.name}</td>
               {isKlaviyo ? (
                   <>
+                    <td className="py-4 text-right tabular-nums text-xs font-semibold">{row.status}</td>
                     <td className="py-4 text-right tabular-nums text-xs uppercase text-gray-400">{row.type}</td>
                     <td className="py-4 text-right tabular-nums">{row.openRate}%</td>
                     <td className="py-4 text-right tabular-nums">{row.clickRate}%</td>
@@ -237,6 +239,7 @@ const CampaignTable = ({ data, theme, isKlaviyo }) => {
 const CustomChartTooltip = ({ active, payload, label, theme }) => {
   if (!active || !payload) return null;
   const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
+  
   return (
     <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
       <p className="mb-2 font-semibold text-sm">{label}</p>
@@ -338,6 +341,7 @@ export default function Home() {
   }, [processedData]);
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
+  
   const getThemeColors = () => {
     if (theme === 'cute') return { revenue: '#F472B6', spend: '#A78BFA', roas: '#FBBF24', purchases: '#2DD4BF', grid: '#FCE7F3', text: '#9CA3AF' };
     if (theme === 'dark') return { revenue: '#3B82F6', spend: '#6366f1', roas: '#F97316', purchases: '#10B981', grid: '#374151', text: '#9CA3AF' };
