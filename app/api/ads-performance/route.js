@@ -70,19 +70,19 @@ const getDateRange = (range, customStart, customEnd) => {
   return { start: formatDate(start), end: formatDate(end) };
 };
 
-// --- PAGINATION HELPER (NEW) ---
+// --- PAGINATION HELPER ---
 async function fetchAllKlaviyoItems(url, headers) {
     let allItems = [];
     let nextLink = url;
     let pageCount = 0;
     
-    // Safety limit: 10 pages (~500 items) to prevent timeouts
+    // Safety limit: 10 pages (~500 items)
     while (nextLink && pageCount < 10) {
         try {
             const res = await fetch(nextLink, { headers });
             const json = await res.json();
             if (json.data) allItems = [...allItems, ...json.data];
-            nextLink = json.links?.next; // Klaviyo provides the full URL for the next page
+            nextLink = json.links?.next; 
             pageCount++;
         } catch (e) {
             console.error("Pagination Error:", e);
@@ -192,13 +192,13 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (UPDATED WITH FETCH ALL) ---
+    // --- KLAVIYO (FILTERED: SENT / LIVE) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
 
       try {
-        // 1. Metric Discovery (Find "Placed Order")
+        // 1. Metric Discovery
         let salesId = null;
         let nextLink = `https://a.klaviyo.com/api/metrics/`;
         let pages = 0;
@@ -215,10 +215,9 @@ export async function GET(request) {
 
         if (!salesId) { debugLog.klaviyo.status = "Metric Missing"; return null; }
         
-        // 2. Fetch Lists (Using helper to get ALL pages)
-        // Note: For metadata lists, we don't filter by date. We fetch everything to populate the table.
+        // 2. Fetch ALL Lists (We filter in step 5/6)
         const [trendRes, allCampaigns, allFlows] = await Promise.all([
-             // Trend (still respects selected date for the chart)
+             // Trend
              fetch('https://a.klaviyo.com/api/metric-aggregates/', {
                 method: 'POST', headers: kHeaders,
                 body: JSON.stringify({
@@ -234,24 +233,21 @@ export async function GET(request) {
                     }
                 })
              }),
-             // Fetch ALL Campaigns (Email only)
+             // Campaigns
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,\'email\')&fields[campaign]=name,status,send_time,scheduled_at', kHeaders),
-             // Fetch ALL Flows
+             // Flows
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders)
         ]);
 
         const trendJson = await trendRes.json();
         
-        // 3. WIDE Range for Reports
-        // The user wants to see data even if they select a narrow range on the dashboard.
-        // We will fetch stats for the last 90 days for the table view to ensure numbers show up.
+        // 3. WIDE Range for Reports (Last 90 days)
         const reportStart = new Date();
-        reportStart.setDate(reportStart.getDate() - 90); // 90 Days back
+        reportStart.setDate(reportStart.getDate() - 90); 
         const reportStartStr = reportStart.toISOString().split('T')[0];
         const reportEndStr = new Date().toISOString().split('T')[0];
 
-        // 4. Fetch Stats Reports (Batched if necessary, but Report API handles groups well)
-        // We group by ID.
+        // 4. Fetch Stats
         const [campStatsRes, flowStatsRes] = await Promise.all([
              // Campaigns Report
              fetch('https://a.klaviyo.com/api/campaign-values-reports/', {
@@ -288,7 +284,7 @@ export async function GET(request) {
         const campStats = await campStatsRes.json();
         const flowStats = await flowStatsRes.json();
 
-        // 5. Merge Campaigns Data
+        // 5. Merge Campaigns Data (FILTER: Only 'Sent')
         const finalCampaigns = [];
         const cStatsMap = {};
         if (campStats.data?.attributes?.results) {
@@ -299,22 +295,24 @@ export async function GET(request) {
 
         if (allCampaigns) {
             allCampaigns.forEach(c => {
-                const stats = cStatsMap[c.id] || { open_rate: 0, click_rate: 0, conversion_value: 0, count: 0 };
-                // REMOVED FILTER: We push ALL campaigns now, even if 0 stats
-                finalCampaigns.push({
-                    id: c.id,
-                    name: c.attributes.name,
-                    status: c.attributes.status,
-                    sendDate: c.attributes.send_time || c.attributes.scheduled_at,
-                    openRate: (stats.open_rate * 100).toFixed(2),
-                    clickRate: (stats.click_rate * 100).toFixed(2),
-                    purchases: stats.count,
-                    purchaseConversionValue: stats.conversion_value
-                });
+                // FILTER: STRICT 'Sent' Check
+                if (c.attributes.status === 'Sent') {
+                    const stats = cStatsMap[c.id] || { open_rate: 0, click_rate: 0, conversion_value: 0, count: 0 };
+                    finalCampaigns.push({
+                        id: c.id,
+                        name: c.attributes.name,
+                        status: c.attributes.status,
+                        sendDate: c.attributes.send_time || c.attributes.scheduled_at,
+                        openRate: (stats.open_rate * 100).toFixed(2),
+                        clickRate: (stats.click_rate * 100).toFixed(2),
+                        purchases: stats.count,
+                        purchaseConversionValue: stats.conversion_value
+                    });
+                }
             });
         }
 
-        // 6. Merge Flows Data
+        // 6. Merge Flows Data (FILTER: Only 'Live')
         const finalFlows = [];
         const fStatsMap = {};
         if (flowStats.data?.attributes?.results) {
@@ -325,23 +323,25 @@ export async function GET(request) {
 
         if (allFlows) {
             allFlows.forEach(f => {
-                const stats = fStatsMap[f.id] || { conversion_value: 0, unique_recipients: 0 };
-                const rpr = stats.unique_recipients > 0 ? (stats.conversion_value / stats.unique_recipients) : 0;
-                
-                // REMOVED FILTER: Push ALL flows.
-                finalFlows.push({
-                    id: f.id,
-                    name: f.attributes.name,
-                    status: f.attributes.status,
-                    updated: f.attributes.updated,
-                    purchases: 0, 
-                    purchaseConversionValue: stats.conversion_value, // This is Revenue
-                    revenuePerRecipient: rpr.toFixed(2)
-                });
+                // FILTER: STRICT 'Live' Check
+                if (f.attributes.status === 'Live') {
+                    const stats = fStatsMap[f.id] || { conversion_value: 0, unique_recipients: 0 };
+                    const rpr = stats.unique_recipients > 0 ? (stats.conversion_value / stats.unique_recipients) : 0;
+                    
+                    finalFlows.push({
+                        id: f.id,
+                        name: f.attributes.name,
+                        status: f.attributes.status,
+                        updated: f.attributes.updated,
+                        purchases: 0, 
+                        purchaseConversionValue: stats.conversion_value,
+                        revenuePerRecipient: rpr.toFixed(2)
+                    });
+                }
             });
         }
 
-        // Process Trend for Chart (Using the selected date range)
+        // Process Trend
         const dailyTrend = {};
         if (trendJson.data?.attributes?.dates) {
             const dates = trendJson.data.attributes.dates;
