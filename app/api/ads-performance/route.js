@@ -260,7 +260,7 @@ export async function GET(request) {
         // 3. Fetch Data
         // IMPORTANT: We MUST fetch campaigns with `include=campaign_messages` to link the data back to the campaign name
         const [allCampaigns, allFlows, campAggRes, flowAggRes] = await Promise.all([
-             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?include=campaign-messages&sort=-send_time&fields[campaign]=name,status,send_time,scheduled_at,campaign-messages', kHeaders),
+             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?include=campaign-messages&sort=-send_time', kHeaders),
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders),
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(campaignAggPayload) }),
              fetch('https://a.klaviyo.com/api/metric-aggregates/', { method: 'POST', headers: kHeaders, body: JSON.stringify(flowAggPayload) })
@@ -309,35 +309,45 @@ export async function GET(request) {
                 const messageId = group.dimensions[0];
                 const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
-                messageStatsMap[messageId] = { rev: totalRev, count: totalCount };
+                if (totalRev > 0 || totalCount > 0) {
+                    messageStatsMap[messageId] = { rev: totalRev, count: totalCount };
+                }
             });
         }
 
         const finalCampaigns = [];
+        const usedMessageIds = new Set(); // Track which messages we successfully mapped
+
         if(allCampaigns) {
             allCampaigns.forEach(c => {
-                // Relaxed status filter: Accept both 'sent' and 'Sending' or just check existence
-                const status = c.attributes.status?.toLowerCase();
-                if (status === 'sent' || status === 'sending') {
-                    let campaignRev = 0;
-                    let campaignOrders = 0;
+                // Get the status safely
+                const status = c.attributes.status || 'Unknown';
+                
+                let campaignRev = 0;
+                let campaignOrders = 0;
+                let hasData = false;
 
-                    // Sum up stats for all messages in this campaign
-                    // The 'include' parameter puts the message IDs in c.relationships.campaign_messages.data
-                    if (c.relationships && c.relationships['campaign-messages']?.data) {
-                        c.relationships['campaign-messages'].data.forEach(msgRef => {
-                            const mStats = messageStatsMap[msgRef.id];
-                            if (mStats) {
-                                campaignRev += mStats.rev;
-                                campaignOrders += mStats.count;
-                            }
-                        });
-                    }
+                // Sum up stats for all messages in this campaign
+                // We check c.relationships['campaign-messages']
+                if (c.relationships && c.relationships['campaign-messages']?.data) {
+                    c.relationships['campaign-messages'].data.forEach(msgRef => {
+                        const mStats = messageStatsMap[msgRef.id];
+                        if (mStats) {
+                            campaignRev += mStats.rev;
+                            campaignOrders += mStats.count;
+                            hasData = true;
+                            usedMessageIds.add(msgRef.id); // Mark this message as "Found"
+                        }
+                    });
+                }
 
+                // LOGIC UPDATE: Include if it has revenue OR if it's recently sent
+                // This ensures we don't hide campaigns that made money just because of a status mismatch
+                if (hasData || status.toLowerCase() === 'sent' || status.toLowerCase() === 'sending') {
                     finalCampaigns.push({
                         id: c.id,
                         name: c.attributes.name,
-                        status: 'Sent',
+                        status: status,
                         sendDate: c.attributes.send_time || c.attributes.scheduled_at,
                         purchases: campaignOrders, 
                         purchaseConversionValue: campaignRev
@@ -345,6 +355,21 @@ export async function GET(request) {
                 }
             });
         }
+
+        // --- ORPHAN HANDLING (The Fix for "Not Listing") ---
+        // If the aggregate found data for a message, but we didn't find the parent campaign, list it anyway.
+        Object.keys(messageStatsMap).forEach(msgId => {
+            if (!usedMessageIds.has(msgId)) {
+                finalCampaigns.push({
+                    id: msgId,
+                    name: `Unmapped Campaign (Msg: ${msgId.substring(0,6)})`,
+                    status: 'Unknown',
+                    sendDate: new Date().toISOString(),
+                    purchases: messageStatsMap[msgId].count,
+                    purchaseConversionValue: messageStatsMap[msgId].rev
+                });
+            }
+        });
 
         // Process Trend (Overall Chart)
         const dailyTrend = {};
