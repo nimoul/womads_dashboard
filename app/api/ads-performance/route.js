@@ -26,22 +26,47 @@ const getDateRange = (range, customStart, customEnd) => {
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
   }
+  // Anchor to Pacific Time (Klaviyo/FB default)
   const pacificString = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
   const anchor = new Date(pacificString);
   const formatDate = (date) => date.toISOString().split('T')[0];
   let start = new Date(anchor);
   let end = new Date(anchor);
+
   switch (range) {
     case 'Today': break;
-    case 'Yesterday': start.setDate(anchor.getDate() - 1); end.setDate(anchor.getDate() - 1); break;
-    case '7D': end.setDate(anchor.getDate() - 1); start.setDate(anchor.getDate() - 7); break;
-    case '14D': end.setDate(anchor.getDate() - 1); start.setDate(anchor.getDate() - 14); break;
-    case '30D': end.setDate(anchor.getDate() - 1); start.setDate(anchor.getDate() - 30); break;
-    case '90D': end.setDate(anchor.getDate() - 1); start.setDate(anchor.getDate() - 90); break;
-    case 'MTD': start = new Date(anchor.getFullYear(), anchor.getMonth(), 1); break;
-    case 'YTD': start = new Date(anchor.getFullYear(), 0, 1); break;
-    case 'Lifetime': start = new Date('2020-01-01'); break;
-    default: end.setDate(anchor.getDate() - 1); start.setDate(anchor.getDate() - 7);
+    case 'Yesterday':
+      start.setDate(anchor.getDate() - 1);
+      end.setDate(anchor.getDate() - 1);
+      break;
+    case '7D':
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 7);
+      break;
+    case '14D':
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 14);
+      break;
+    case '30D':
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 30);
+      break;
+    case '90D':
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 90);
+      break;
+    case 'MTD':
+      start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+      break;
+    case 'YTD':
+      start = new Date(anchor.getFullYear(), 0, 1);
+      break;
+    case 'Lifetime':
+      start = new Date('2020-01-01');
+      break;
+    default: 
+      end.setDate(anchor.getDate() - 1);
+      start.setDate(anchor.getDate() - 7);
   }
   return { start: formatDate(start), end: formatDate(end) };
 };
@@ -65,7 +90,7 @@ async function getGoogleAccessToken() {
 export async function GET(request) {
   if (!isAuthenticated(request)) { return NextResponse.json({ error: 'Unauthorized' }, { status: 401 }); }
 
-  const debugLog = { facebook: { status: 'Not Attempted' }, google: { status: 'Not Attempted' }, pinterest: { status: 'Not Attempted' }, klaviyo: { status: 'Not Attempted', logs: [], trace: {} }, env: {}, dateRange: {} };
+  const debugLog = { facebook: { status: 'Not Attempted' }, google: { status: 'Not Attempted' }, pinterest: { status: 'Not Attempted' }, klaviyo: { status: 'Not Attempted', logs: [] }, env: {}, dateRange: {} };
   const { searchParams } = new URL(request.url);
   const range = searchParams.get('range') || '7D';
   const customStart = searchParams.get('start');
@@ -146,158 +171,198 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // KLAVIYO (DEEP TRACE)
+    // KLAVIYO (BATCHED RESOLVER)
     (async () => {
       if (!klaviyoKey) return null;
       try {
         const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json' };
         
-        let placedOrderId = null;
+        // 1. Metric Discovery
+        let salesId = null;
         let metricName = "";
 
-        // 1. Metric Discovery
-        let nextLink = `https://a.klaviyo.com/api/metrics/`;
-        let pages = 0;
-        const allMetricsFound = [];
+        // Fast scan first page for exact match
+        const initialRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Placed Order")', { headers: kHeaders });
+        const initialJson = await initialRes.json();
+        if (initialJson.data?.[0]?.id) {
+            salesId = initialJson.data[0].id;
+        } else {
+             // Fallback: Ordered Product
+             const fallbackRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Ordered Product")', { headers: kHeaders });
+             const fallbackJson = await fallbackRes.json();
+             if (fallbackJson.data?.[0]?.id) salesId = fallbackJson.data[0].id;
+        }
+
+        // Get Other Metrics IDs (Opens, Clicks, Sent)
+        const getMetricId = async (name) => {
+            const r = await fetch(`https://a.klaviyo.com/api/metrics/?filter=equals(name,"${name}")`, { headers: kHeaders });
+            const j = await r.json();
+            return j.data?.[0]?.id;
+        };
         
-        while(nextLink && !placedOrderId && pages < 15) {
-            const res = await fetch(nextLink, { headers: kHeaders });
-            const json = await res.json();
-            const metrics = json.data || [];
-            
-            // Log metrics found for debug
-            if (pages < 2) allMetricsFound.push(...metrics.map(m => m.attributes.name));
+        const [opensId, clicksId, sentId] = await Promise.all([
+            getMetricId("Opened Email"),
+            getMetricId("Clicked Email"),
+            getMetricId("Received Email") // or Sent Email
+        ]);
 
-            // Strict check for "Placed Order"
-            const candidate = metrics.find(m => m.attributes.name.trim() === 'Placed Order');
-            if (candidate) {
-                placedOrderId = candidate.id;
-                metricName = candidate.attributes.name;
-            } else {
-                 // Backup check
-                 const backup = metrics.find(m => m.attributes.name.trim() === 'Ordered Product');
-                 if(backup && !placedOrderId) {
-                     placedOrderId = backup.id;
-                     metricName = backup.attributes.name;
-                 }
-            }
-            nextLink = json.links?.next;
-            pages++;
-        }
-
-        debugLog.klaviyo.trace.scannedMetrics = allMetricsFound.slice(0, 10);
-        debugLog.klaviyo.trace.selectedMetric = metricName || "NONE";
-
-        if (!placedOrderId) { 
-            debugLog.klaviyo.status = "Failed: 'Placed Order' not found"; 
-            return null; 
-        }
+        if (!salesId) { debugLog.klaviyo.status = "No Sales Metric Found"; return null; }
 
         // 2. Fetch Aggregates
-        // NOTE: We check BOTH "value" and "sum_value" because Klaviyo changes this based on metric type
-        const aggUrl = 'https://a.klaviyo.com/api/metric-aggregates/';
-        const aggBody = {
-          "data": {
-            "type": "metric-aggregate",
-            "attributes": {
-              "metric_id": placedOrderId,
-              "interval": "day",
-              "measurements": ["count", "sum_value"], // Standard for Revenue
-              "filter": [`greater-or-equal(datetime,${startDate}T00:00:00Z)`, `less-than(datetime,${endDate}T23:59:59Z)`],
-              "by": ["$attributed_message"]
-            }
-          }
+        const getAgg = async (metricId, measures) => {
+            if(!metricId) return { data: { attributes: { data: [] } } };
+            const body = {
+                "data": {
+                    "type": "metric-aggregate",
+                    "attributes": {
+                        "metric_id": metricId,
+                        "interval": "day",
+                        "measurements": measures,
+                        "filter": [`greater-or-equal(datetime,${startDate}T00:00:00Z)`, `less-than(datetime,${endDate}T23:59:59Z)`],
+                        "by": ["$attributed_message"]
+                    }
+                }
+            };
+            const res = await fetch('https://a.klaviyo.com/api/metric-aggregates/', {
+                method: 'POST', headers: { ...kHeaders, 'content-type': 'application/json' }, body: JSON.stringify(body)
+            });
+            return res.json();
         };
 
-        debugLog.klaviyo.trace.apiUrl = aggUrl;
-        debugLog.klaviyo.trace.apiBody = aggBody;
+        const [salesRes, opensRes, clicksRes, sentRes] = await Promise.all([
+            getAgg(salesId, ["count", "sum_value"]),
+            getAgg(opensId, ["count"]),
+            getAgg(clicksId, ["count"]),
+            getAgg(sentId, ["count"])
+        ]);
 
-        const aggRes = await fetch(aggUrl, {
-           method: 'POST',
-           headers: { ...kHeaders, 'content-type': 'application/json' },
-           body: JSON.stringify(aggBody)
-        });
-        const aggJson = await aggRes.json();
-        
-        debugLog.klaviyo.trace.apiResponseSample = aggJson.data?.attributes?.data?.slice(0, 2) || aggJson.errors || "Empty";
+        // 3. Process into Map
+        const messageMap = {};
+        const process = (response, type) => {
+            const data = response?.data?.attributes?.data || [];
+            data.forEach(item => {
+                const msgId = item.dimensions?.[0];
+                if (!msgId || msgId === "") return; // Skip unattributed
+                if (!messageMap[msgId]) messageMap[msgId] = { id: msgId, revenue: 0, sales: 0, opens: 0, clicks: 0, sent: 0 };
+                
+                if (type === 'sales') {
+                    messageMap[msgId].sales = item.measurements.count.reduce((a,b)=>a+b,0);
+                    messageMap[msgId].revenue = item.measurements.sum_value ? item.measurements.sum_value.reduce((a,b)=>a+b,0) : 0;
+                } else {
+                    messageMap[msgId][type] = item.measurements.count.reduce((a,b)=>a+b,0);
+                }
+            });
+        };
 
-        if (aggJson.errors) {
-            debugLog.klaviyo.status = 'API Error';
-            debugLog.klaviyo.logs.push(JSON.stringify(aggJson.errors));
-            return null;
+        process(salesRes, 'sales');
+        process(opensRes, 'opens');
+        process(clicksRes, 'clicks');
+        process(sentRes, 'sent');
+
+        // 4. RESOLVE NAMES (BATCHED TO AVOID 429)
+        const activeIds = Object.values(messageMap)
+           .filter(x => x.revenue > 0 || x.sales > 0 || x.sent > 0)
+           .sort((a,b) => b.revenue - a.revenue)
+           .slice(0, 40) // Increased limit
+           .map(x => x.id);
+
+        // Helper to chunk array
+        const chunkArray = (arr, size) => Array.from({ length: Math.ceil(arr.length / size) }, (v, i) => arr.slice(i * size, i * size + size));
+        const batches = chunkArray(activeIds, 5); // 5 at a time
+
+        for (const batch of batches) {
+             await Promise.all(batch.map(async (msgId) => {
+                 try {
+                     const mRes = await fetch(`https://a.klaviyo.com/api/messages/${msgId}/?include=campaign,flow`, { headers: kHeaders });
+                     const mJson = await mRes.json();
+                     
+                     let finalName = mJson.data?.attributes?.name || "Unknown";
+                     let type = "Other";
+                     let status = "Active";
+
+                     if (mJson.included) {
+                         const flow = mJson.included.find(i => i.type === 'flow');
+                         const campaign = mJson.included.find(i => i.type === 'campaign');
+                         
+                         if (flow) {
+                             finalName = flow.attributes.name;
+                             type = "Flow";
+                             status = flow.attributes.status;
+                         } else if (campaign) {
+                             finalName = campaign.attributes.name;
+                             type = "Campaign";
+                             status = campaign.attributes.status;
+                         }
+                     }
+                     
+                     if (messageMap[msgId]) {
+                         messageMap[msgId].name = finalName;
+                         messageMap[msgId].type = type;
+                         messageMap[msgId].status = status;
+                     }
+                 } catch(e) { /* ignore */ }
+             }));
+             // Small delay between batches
+             await new Promise(resolve => setTimeout(resolve, 200));
         }
 
-        // 3. Process
-        const statsMap = {};
-        const dailyTrend = {};
-        const dates = aggJson.data.attributes.dates;
-        const results = aggJson.data.attributes.data;
+        // 5. Aggregate by Parent Name
+        const finalGroups = {};
+        
+        Object.values(messageMap).forEach(item => {
+             // Only include items that resolved or have significant data
+             if (item.revenue === 0 && item.sales === 0 && item.sent === 0) return;
+             if (!item.name) return; // Skip unresolved to avoid clutter
 
-        results.forEach(item => {
-             const msgId = item.dimensions?.[0];
-             if(!msgId) return;
-             
-             // Revenue: check sum_value first, fallback to value
-             const revArray = item.measurements.sum_value || item.measurements.value || [];
-             const countArray = item.measurements.count || [];
-             
-             const totalRev = revArray.reduce((a,b)=>a+b,0);
-             const totalCount = countArray.reduce((a,b)=>a+b,0);
-             
-             if (!statsMap[msgId]) statsMap[msgId] = { id: msgId, revenue: 0, sales: 0, type: 'Other' };
-             statsMap[msgId].revenue = totalRev;
-             statsMap[msgId].sales = totalCount;
+             const name = item.name;
+             const type = item.type || "Other";
 
-             // Add to Daily Trend
-             revArray.forEach((val, idx) => {
-                 const d = dates[idx].split('T')[0];
-                 if (!dailyTrend[d]) dailyTrend[d] = { rev: 0, count: 0 };
-                 dailyTrend[d].rev += val;
-                 dailyTrend[d].count += countArray[idx];
-             });
+             if (!finalGroups[name]) {
+                 finalGroups[name] = { 
+                     id: item.id, name, type, status: item.status || 'Active',
+                     revenue: 0, sales: 0, opens: 0, clicks: 0, sent: 0 
+                 };
+             }
+             
+             finalGroups[name].revenue += item.revenue;
+             finalGroups[name].sales += item.sales;
+             finalGroups[name].opens += item.opens;
+             finalGroups[name].clicks += item.clicks;
+             finalGroups[name].sent += item.sent;
         });
 
-        // 4. Resolve Names (Batch)
-        const activeIds = Object.keys(statsMap).slice(0, 30);
-        await Promise.all(activeIds.map(async (msgId) => {
-             try {
-                 const mRes = await fetch(`https://a.klaviyo.com/api/messages/${msgId}/?include=campaign,flow`, { headers: kHeaders });
-                 const mJson = await mRes.json();
-                 
-                 let finalName = mJson.data?.attributes?.name || "Unknown";
-                 let type = "Other";
+        const allItems = Object.values(finalGroups).map(c => ({
+            id: c.id,
+            name: c.name,
+            type: c.type,
+            status: c.status === 'live' ? 'Live' : (c.status === 'sent' ? 'Sent' : c.status),
+            amountSpent: 0,
+            purchases: c.sales,
+            purchaseConversionValue: c.revenue,
+            purchaseRoas: '∞',
+            openRate: c.sent > 0 ? ((c.opens / c.sent) * 100).toFixed(1) : 0,
+            clickRate: c.sent > 0 ? ((c.clicks / c.sent) * 100).toFixed(1) : 0
+        })).sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
-                 if (mJson.included) {
-                     const flow = mJson.included.find(i => i.type === 'flow');
-                     const campaign = mJson.included.find(i => i.type === 'campaign');
-                     if (flow) { finalName = flow.attributes.name; type = "Flow"; }
-                     else if (campaign) { finalName = campaign.attributes.name; type = "Campaign"; }
-                 }
-                 statsMap[msgId].name = finalName;
-                 statsMap[msgId].type = type;
-             } catch(e) {}
-        }));
+        const campaignsList = allItems.filter(i => i.type === 'Campaign');
+        const flowsList = allItems.filter(i => i.type === 'Flow');
 
-        const campaigns = [];
-        const flows = [];
-
-        Object.values(statsMap).forEach(c => {
-             const row = {
-                 id: c.id,
-                 name: c.name || c.id,
-                 status: c.type === 'Flow' ? 'Live' : 'Sent',
-                 openRate: 0, // Simplified for this trace
-                 clickRate: 0,
-                 purchases: c.sales,
-                 purchaseConversionValue: c.revenue,
-                 type: c.type
-             };
-             if (c.type === 'Campaign') campaigns.push(row);
-             else flows.push(row); // Flows and 'Other' go here
+        // Trend Data
+        const dailyTrend = {}; 
+        const dates = salesRes?.data?.attributes?.dates || [];
+        const rawSales = salesRes?.data?.attributes?.data || [];
+        
+        rawSales.forEach(r => {
+            r.measurements.sum_value?.forEach((val, idx) => {
+                const date = dates[idx].split('T')[0];
+                if (!dailyTrend[date]) dailyTrend[date] = { rev: 0, count: 0 };
+                dailyTrend[date].rev += val;
+                dailyTrend[date].count += r.measurements.count[idx];
+            });
         });
 
         debugLog.klaviyo.status = 'Success';
-        return { trend: dailyTrend, campaigns, flows };
+        return { trend: dailyTrend, campaigns: campaignsList, flows: flowsList };
 
       } catch (e) { 
         debugLog.klaviyo.status = 'Error'; 
