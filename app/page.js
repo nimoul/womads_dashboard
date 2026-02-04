@@ -1,18 +1,16 @@
 'use client';
 
 // ==========================================
-// 🔧 DEBUG TOGGLE
-// Set to 'true' to show Campaign IDs and the Revenue Inspector Tool
-// Set to 'false' to hide them for a cleaner UI
-const ENABLE_DEBUG_MODE = false;
+// 🔧 CONFIG
+const ENABLE_DEBUG_MODE = false; // Set false to hide ID columns and inspector
 // ==========================================
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, ChevronDown, ChevronUp, LogOut, Pin, Mail, FileJson, Bug, Play, X, Calendar, ToggleLeft, ToggleRight
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -38,8 +36,8 @@ const calculateRoasGrowth = (data) => {
   return (((currRoas - prevRoas) / prevRoas) * 100).toFixed(1);
 };
 
-const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val);
-const formatNumber = (val) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val);
+const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val || 0);
+const formatNumber = (val) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val || 0);
 
 const getTimeLabel = (range) => {
   if(range === 'Today') return "TODAY";
@@ -55,16 +53,31 @@ const getCompareLabel = (range) => {
 
 // --- COMPONENTS ---
 
+const PlatformToggle = ({ label, icon: Icon, colorClass, isActive, onToggle }) => (
+  <button 
+    onClick={onToggle}
+    className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all duration-200 ${
+      isActive 
+        ? `bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 shadow-sm opacity-100` 
+        : `bg-gray-50 dark:bg-gray-900 border-transparent opacity-50 grayscale`
+    }`}
+  >
+    <div className={`p-1.5 rounded-full ${isActive ? colorClass : 'bg-gray-200 dark:bg-gray-800 text-gray-400'}`}>
+      <Icon className="w-4 h-4" />
+    </div>
+    <span className={`text-xs font-bold ${isActive ? 'text-gray-700 dark:text-gray-200' : 'text-gray-400'}`}>{label}</span>
+    <div className={`ml-2 w-8 h-4 rounded-full relative transition-colors ${isActive ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-700'}`}>
+        <div className={`absolute top-0.5 w-3 h-3 bg-white rounded-full transition-transform shadow-sm ${isActive ? 'left-4.5 translate-x-0' : 'left-0.5'}`} />
+    </div>
+  </button>
+);
+
 const ApiInspector = ({ title, request, response, theme, isError }) => {
   const [isOpen, setIsOpen] = useState(false);
-  
   if (!response) return null;
-
   return (
     <div className={`mt-2 rounded-lg border overflow-hidden transition-all ${
-        isError 
-        ? 'border-red-200 bg-red-50' 
-        : (theme === 'cute' ? 'border-pink-200 bg-white' : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800')
+        isError ? 'border-red-200 bg-red-50' : (theme === 'cute' ? 'border-pink-200 bg-white' : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800')
     }`}>
         <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-3 text-xs font-bold uppercase tracking-wider text-left hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
             <div className="flex items-center gap-2">
@@ -73,28 +86,14 @@ const ApiInspector = ({ title, request, response, theme, isError }) => {
             </div>
             {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>
-        
         {isOpen && (
             <div className="p-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
-                {/* 1. Request Payload */}
                 {request && (
-                    <div>
-                        <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Request Data</h5>
-                        <pre className="p-2 text-[10px] font-mono bg-white dark:bg-gray-950 rounded border border-gray-200 dark:border-gray-700 overflow-auto max-h-40 whitespace-pre-wrap">
-                            {typeof request === 'string' ? request : JSON.stringify(request, null, 2)}
-                        </pre>
-                    </div>
+                    <div><h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Request Data</h5>
+                    <pre className="p-2 text-[10px] font-mono bg-white dark:bg-gray-950 rounded border border-gray-200 dark:border-gray-700 overflow-auto max-h-40 whitespace-pre-wrap">{typeof request === 'string' ? request : JSON.stringify(request, null, 2)}</pre></div>
                 )}
-                
-                {/* 2. Raw Response */}
-                <div>
-                    <h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Response Data</h5>
-                    <pre className={`p-2 text-[10px] font-mono rounded border overflow-auto max-h-64 ${
-                        isError ? 'bg-red-100 text-red-800 border-red-200' : 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-700'
-                    }`}>
-                        {typeof response === 'string' ? response : JSON.stringify(response, null, 2)}
-                    </pre>
-                </div>
+                <div><h5 className="text-[10px] font-bold uppercase mb-1 text-gray-500">Response Data</h5>
+                <pre className={`p-2 text-[10px] font-mono rounded border overflow-auto max-h-64 ${isError ? 'bg-red-100 text-red-800 border-red-200' : 'bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-700'}`}>{typeof response === 'string' ? response : JSON.stringify(response, null, 2)}</pre></div>
             </div>
         )}
     </div>
@@ -102,9 +101,7 @@ const ApiInspector = ({ title, request, response, theme, isError }) => {
 };
 
 const KlaviyoDebugTool = ({ theme, authToken }) => {
-    // Hide component completely if toggle is off
     if (!ENABLE_DEBUG_MODE) return null;
-
     const [campId, setCampId] = useState('');
     const [loading, setLoading] = useState(false);
     const [traceData, setTraceData] = useState(null);
@@ -112,93 +109,24 @@ const KlaviyoDebugTool = ({ theme, authToken }) => {
 
     const handleDebug = async () => {
         if (!campId) return;
-        setLoading(true);
-        setTraceData(null);
-        setError('');
-        
+        setLoading(true); setTraceData(null); setError('');
         try {
-            const res = await fetch(`/api/ads-performance?debug_campaign_id=${campId}`, {
-                headers: { 'Authorization': `Bearer ${authToken}` }
-            });
+            const res = await fetch(`/api/ads-performance?debug_campaign_id=${campId}`, { headers: { 'Authorization': `Bearer ${authToken}` } });
             const data = await res.json();
             if (data.error) setError(data.error);
             if (data.debugTrace) setTraceData(data.debugTrace);
-        } catch (err) {
-            setError('Failed to fetch debug info');
-        } finally {
-            setLoading(false);
-        }
+        } catch (err) { setError('Failed to fetch debug info'); } finally { setLoading(false); }
     };
 
     return (
         <div className={`mt-8 p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-            <div className="flex items-center gap-2 mb-4">
-                <Bug className={`w-5 h-5 ${theme === 'cute' ? 'text-purple-500' : 'text-purple-400'}`} />
-                <h3 className="font-bold">Klaviyo Revenue Inspector</h3>
-            </div>
-            <p className="text-xs text-gray-500 mb-4">Enter a specific Campaign ID to trace exactly how the system finds its revenue. This runs a live query against the Klaviyo Reporting API.</p>
-            
+            <div className="flex items-center gap-2 mb-4"><Bug className={`w-5 h-5 ${theme === 'cute' ? 'text-purple-500' : 'text-purple-400'}`} /><h3 className="font-bold">Klaviyo Revenue Inspector</h3></div>
             <div className="flex gap-3 mb-6">
-                <input 
-                    type="text" 
-                    value={campId}
-                    onChange={(e) => setCampId(e.target.value)}
-                    placeholder="Enter Campaign ID (e.g., 01GR...)" 
-                    className={`flex-1 px-4 py-2 rounded-xl border text-sm font-mono outline-none focus:ring-2 
-                        ${theme === 'cute' ? 'bg-pink-50 border-pink-200 focus:ring-pink-300' : 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 focus:ring-blue-500'}
-                    `}
-                />
-                <button 
-                    onClick={handleDebug} 
-                    disabled={loading || !campId}
-                    className={`px-6 py-2 rounded-xl font-bold text-sm flex items-center gap-2 transition-transform active:scale-95 disabled:opacity-50
-                        ${theme === 'cute' ? 'bg-purple-500 text-white shadow-purple-200 shadow-lg' : 'bg-blue-600 text-white'}
-                    `}
-                >
-                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
-                    Get Trace
-                </button>
+                <input type="text" value={campId} onChange={(e) => setCampId(e.target.value)} placeholder="Enter Campaign ID" className={`flex-1 px-4 py-2 rounded-xl border text-sm font-mono outline-none focus:ring-2 ${theme === 'cute' ? 'bg-pink-50 border-pink-200 focus:ring-pink-300' : 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 focus:ring-blue-500'}`} />
+                <button onClick={handleDebug} disabled={loading || !campId} className={`px-6 py-2 rounded-xl font-bold text-sm flex items-center gap-2 transition-transform active:scale-95 disabled:opacity-50 ${theme === 'cute' ? 'bg-purple-500 text-white shadow-purple-200 shadow-lg' : 'bg-blue-600 text-white'}`}>{loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />} Get Trace</button>
             </div>
-
-            {error && (
-                <div className="p-4 mb-4 bg-red-50 border border-red-200 text-red-600 text-sm rounded-xl font-medium">
-                    Error: {error}
-                </div>
-            )}
-
-            {traceData && (
-                <div className="space-y-4 animate-in fade-in slide-in-from-top-4 duration-500">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 border-b pb-2">Execution Trace</h4>
-                    {traceData.map((step, idx) => (
-                        <div key={idx} className="relative pl-6 pb-2 border-l-2 border-gray-200 dark:border-gray-700 last:border-0">
-                            <span className={`absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 flex items-center justify-center text-[8px] font-bold bg-white dark:bg-gray-800
-                                ${step.status === 'error' ? 'border-red-500 text-red-500' : (theme === 'cute' ? 'border-purple-400 text-purple-400' : 'border-blue-500 text-blue-500')}
-                            `}>{idx + 1}</span>
-                            
-                            <div className="mb-1">
-                                <h5 className={`font-bold text-sm ${step.status === 'error' ? 'text-red-500' : ''}`}>{step.name}</h5>
-                                <p className="text-[10px] text-gray-400">{step.description}</p>
-                            </div>
-
-                            <ApiInspector 
-                                title={`${step.method} ${step.endpoint}`} 
-                                request={step.requestPayload} 
-                                response={step.responsePayload} 
-                                theme={theme}
-                                isError={step.status === 'error'}
-                            />
-
-                            {step.extractedData && (
-                                <div className={`mt-2 p-3 rounded-lg text-xs font-mono border
-                                    ${theme === 'cute' ? 'bg-purple-50/50 border-purple-100 text-purple-800' : 'bg-green-50/10 border-green-900/20 text-green-400'}
-                                `}>
-                                    <strong>RESULT:</strong> {JSON.stringify(step.extractedData, null, 2)}
-                                </div>
-                            )}
-                        </div>
-                    ))}
-                </div>
-            )}
+            {error && (<div className="p-4 mb-4 bg-red-50 border border-red-200 text-red-600 text-sm rounded-xl font-medium">Error: {error}</div>)}
+            {traceData && (<div className="space-y-4 animate-in fade-in slide-in-from-top-4 duration-500"><h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 border-b pb-2">Execution Trace</h4>{traceData.map((step, idx) => (<div key={idx} className="relative pl-6 pb-2 border-l-2 border-gray-200 dark:border-gray-700 last:border-0"><span className={`absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 flex items-center justify-center text-[8px] font-bold bg-white dark:bg-gray-800 ${step.status === 'error' ? 'border-red-500 text-red-500' : (theme === 'cute' ? 'border-purple-400 text-purple-400' : 'border-blue-500 text-blue-500')}`}>{idx + 1}</span><div className="mb-1"><h5 className={`font-bold text-sm ${step.status === 'error' ? 'text-red-500' : ''}`}>{step.name}</h5><p className="text-[10px] text-gray-400">{step.description}</p></div><ApiInspector title={`${step.method} ${step.endpoint}`} request={step.requestPayload} response={step.responsePayload} theme={theme} isError={step.status === 'error'} />{step.extractedData && (<div className={`mt-2 p-3 rounded-lg text-xs font-mono border ${theme === 'cute' ? 'bg-purple-50/50 border-purple-100 text-purple-800' : 'bg-green-50/10 border-green-900/20 text-green-400'}`}><strong>RESULT:</strong> {JSON.stringify(step.extractedData, null, 2)}</div>)}</div>))}</div>)}
         </div>
     );
 };
@@ -207,11 +135,8 @@ const DateRangeChip = ({ start, end, theme }) => {
   if (!start || !end) return null;
   const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return (
-    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border
-        ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}
-    `}>
-      <Calendar className="w-3 h-3" />
-      <span>{f(start)} - {f(end)}</span>
+    <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border ${theme === 'cute' ? 'bg-pink-50 border-pink-200 text-pink-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500'}`}>
+      <Calendar className="w-3 h-3" /><span>{f(start)} - {f(end)}</span>
     </div>
   );
 };
@@ -241,55 +166,29 @@ const LoginScreen = ({ onLogin }) => {
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-    
+    e.preventDefault(); setLoading(true); setError('');
     try {
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
-      });
+      const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
       const data = await res.json();
-      
-      if (data.success) {
-        onLogin(data.token);
-      } else {
-        setError(data.message || 'Invalid credentials');
-      }
-    } catch (err) {
-      setError('Connection failed');
-    } finally {
-      setLoading(false);
-    }
+      if (data.success) { onLogin(data.token); } else { setError(data.message || 'Invalid credentials'); }
+    } catch (err) { setError('Connection failed'); } finally { setLoading(false); }
   };
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#FDF2F8] relative overflow-hidden font-sans">
-      <style jsx>{`
-        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-20px); } 100% { transform: translateY(0px); } }
-        @keyframes gradient-x { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
-        .animate-float { animation: float 6s ease-in-out infinite; }
-      `}</style>
+      <style jsx>{`@keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-20px); } 100% { transform: translateY(0px); } } .animate-float { animation: float 6s ease-in-out infinite; }`}</style>
       <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-purple-200/40 rounded-full blur-[120px] animate-float" />
       <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-pink-200/40 rounded-full blur-[120px] animate-float" style={{animationDelay: '2s'}} />
       <div className="bg-white/70 backdrop-blur-2xl p-10 rounded-[2.5rem] border border-white/60 shadow-[0_20px_60px_-15px_rgba(236,72,153,0.15)] w-full max-w-sm relative z-10">
-        <div className="flex flex-col items-center mb-8">
-          <img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" />
-          <p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p>
-        </div>
+        <div className="flex flex-col items-center mb-8"><img src="/Womads-Logo.png" alt="Womads Logo" className="h-10 w-auto mb-6 object-contain transform hover:scale-105 transition-transform duration-300" /><p className="text-slate-500 text-sm font-medium">Restricted Access Portal</p></div>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-4">
             <div className="group"><input type="text" value={username} onChange={e=>setUsername(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Username" /></div>
             <div className="group"><input type="password" value={password} onChange={e=>setPassword(e.target.value)} className="w-full bg-white/50 border border-pink-100 group-hover:border-pink-300 rounded-2xl px-5 py-4 text-slate-700 placeholder:text-slate-400 focus:ring-4 focus:ring-pink-100 focus:border-pink-400 outline-none transition-all duration-300" placeholder="Password" /></div>
           </div>
           {error && (<div className="p-3 rounded-xl bg-red-50 border border-red-100 text-center animate-pulse"><p className="text-red-500 text-xs font-bold">{error}</p></div>)}
-          <button type="submit" disabled={loading} className="w-full bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-400 hover:to-violet-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-pink-200 transform hover:translate-y-[-2px] hover:shadow-xl transition-all duration-300 flex justify-center items-center">
-            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Enter Dashboard'}
-          </button>
+          <button type="submit" disabled={loading} className="w-full bg-gradient-to-r from-pink-500 to-violet-600 hover:from-pink-400 hover:to-violet-500 text-white font-bold py-4 rounded-2xl shadow-lg shadow-pink-200 transform hover:translate-y-[-2px] hover:shadow-xl transition-all duration-300 flex justify-center items-center">{loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Enter Dashboard'}</button>
         </form>
-        <div className="mt-8 text-center"><p className="text-[10px] text-slate-400 font-medium uppercase tracking-widest">Secured by NIMOUL</p></div>
       </div>
     </div>
   );
@@ -297,7 +196,6 @@ const LoginScreen = ({ onLogin }) => {
 
 const DebugPanel = ({ debug }) => {
   const [isOpen, setIsOpen] = useState(false);
-  // Hide if debug mode is off
   if (!ENABLE_DEBUG_MODE || !debug) return null;
   return (
     <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden">
@@ -311,15 +209,7 @@ const DebugPanel = ({ debug }) => {
             <div><h4 className="text-blue-400 font-bold mb-3 uppercase text-xs">Facebook</h4><p>Status: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></p></div>
             <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
             <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
-            <div>
-              <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4>
-              <p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p>
-              {debug.klaviyo?.logs?.length > 0 && (
-                <div className="mt-2 text-gray-600 text-[10px] max-h-20 overflow-y-auto border-t border-gray-800 pt-1">
-                  {debug.klaviyo.logs.map((l, i) => <div key={i}>{l}</div>)}
-                </div>
-              )}
-            </div>
+            <div><h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4><p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p></div>
           </div>
         </div>
       )}
@@ -328,142 +218,69 @@ const DebugPanel = ({ debug }) => {
 };
 
 const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, timeLabel, compareLabel, theme }) => (
-  <div className={`p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border
-    ${theme === 'cute' 
-      ? 'bg-white border-pink-100 shadow-pink-100/50' 
-      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
-    }
-  `}>
+  <div className={`p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border ${theme === 'cute' ? 'bg-white border-pink-100 shadow-pink-100/50' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}`}>
     <div className="flex justify-between items-start mb-2">
-      <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100'}`}>
-        <Icon className="w-5 h-5" />
-      </div>
-      <div className={`flex items-center space-x-1 text-sm font-medium ${isPositive ? (theme === 'cute' ? 'text-teal-500' : 'text-emerald-600') : (theme === 'cute' ? 'text-rose-400' : 'text-rose-500')}`}>
-        <span>{change > 0 ? '+' : ''}{change}%</span>
-        {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
-      </div>
+      <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100'}`}><Icon className="w-5 h-5" /></div>
+      <div className={`flex items-center space-x-1 text-sm font-medium ${isPositive ? (theme === 'cute' ? 'text-teal-500' : 'text-emerald-600') : (theme === 'cute' ? 'text-rose-400' : 'text-rose-500')}`}><span>{change > 0 ? '+' : ''}{change}%</span>{isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}</div>
     </div>
     <div>
-      <div className="flex flex-col items-start gap-1 mb-1">
-         <div className="flex justify-between w-full items-end">
-            <p className={`text-sm font-medium ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{title}</p>
-            <span className="text-[10px] uppercase font-bold tracking-wider bg-gray-100 dark:bg-gray-700 text-gray-500 px-2 py-0.5 rounded-full">{timeLabel}</span>
-         </div>
-      </div>
+      <div className="flex flex-col items-start gap-1 mb-1"><div className="flex justify-between w-full items-end"><p className={`text-sm font-medium ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{title}</p><span className="text-[10px] uppercase font-bold tracking-wider bg-gray-100 dark:bg-gray-700 text-gray-500 px-2 py-0.5 rounded-full">{timeLabel}</span></div></div>
       <h3 className={`text-2xl font-bold my-1 ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{value}</h3>
-      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>
-        {compareLabel}
-      </p>
+      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{compareLabel}</p>
     </div>
   </div>
 );
 
 const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
-  if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active items found.</div>;
-  const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
+  if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No items found for this period.</div>;
+  const fmt = (v) => v ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v) : '-';
   const formatDate = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '-';
+  const valOrDash = (v) => (v === undefined || v === null || isNaN(v) || v === Infinity) ? '-' : v;
 
-  // FILTER LOGIC:
-  // For Klaviyo (both flows and campaigns), only show items that have revenue OR purchases > 0
-  const filteredData = isKlaviyo 
-     ? data.filter(row => row.purchaseConversionValue > 0 || row.purchases > 0)
-     : data;
-
-  if (filteredData.length === 0) return <div className="p-6 text-gray-400 text-sm">No items with revenue found in this period.</div>;
+  // FILTER LOGIC: Klaviyo only shows > 0 results
+  const filteredData = isKlaviyo ? data.filter(row => row.purchaseConversionValue > 0 || row.purchases > 0) : data;
+  if (filteredData.length === 0) return <div className="p-6 text-gray-400 text-sm">No items with revenue found.</div>;
 
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left border-collapse min-w-[1000px]">
         <thead>
-          <tr className={`border-b text-xs uppercase tracking-wide
-            ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
-          `}>
-            {/* WIDENED COLUMN for Name */}
+          <tr className={`border-b text-xs uppercase tracking-wide ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}`}>
             <th className="py-3 pl-4 font-bold w-[40%]">{isFlow ? 'Flow Name' : (isKlaviyo ? (ENABLE_DEBUG_MODE ? 'Campaign (ID & Name)' : 'Campaign') : 'Campaign')}</th>
             {isKlaviyo ? (
                 isFlow ? (
-                  // FLOWS HEADERS
-                  <>
-                      <th className="py-3 text-right font-bold">Status</th>
-                      <th className="py-3 text-right font-bold">Updated</th>
-                      <th className="py-3 text-right font-bold">Orders</th>
-                      <th className="py-3 text-right pr-4 font-bold">Revenue</th>
-                  </>
+                  <><th className="py-3 text-right font-bold">Status</th><th className="py-3 text-right font-bold">Updated</th><th className="py-3 text-right font-bold">Orders</th><th className="py-3 text-right pr-4 font-bold">Revenue</th></>
                 ) : (
-                  // CAMPAIGN HEADERS
-                  <>
-                    <th className="py-3 text-right font-bold">Status</th>
-                    <th className="py-3 text-right font-bold">Send Date</th>
-                    <th className="py-3 text-right font-bold">Orders</th>
-                    <th className="py-3 text-right pr-4 font-bold">Revenue</th>
-                  </>
+                  <><th className="py-3 text-right font-bold">Status</th><th className="py-3 text-right font-bold">Send Date</th><th className="py-3 text-right font-bold">Orders</th><th className="py-3 text-right pr-4 font-bold">Revenue</th></>
                 )
             ) : (
-                // AD PLATFORM HEADERS (Standard)
-                <>
-                  <th className="py-3 text-right font-bold">Spend</th>
-                  <th className="py-3 text-right font-bold">CTR</th>
-                  <th className="py-3 text-right font-bold">ATC</th>
-                  <th className="py-3 text-right font-bold">Cost/ATC</th>
-                  <th className="py-3 text-right font-bold">Purchases</th>
-                  <th className="py-3 text-right font-bold">Cost/Res</th>
-                  <th className="py-3 text-right font-bold">ROAS</th>
-                  <th className="py-3 text-right pr-4 font-bold">Value</th>
-                </>
+                <><th className="py-3 text-right font-bold">Spend</th><th className="py-3 text-right font-bold">CTR</th><th className="py-3 text-right font-bold">ATC</th><th className="py-3 text-right font-bold">Cost/ATC</th><th className="py-3 text-right font-bold">Purchases</th><th className="py-3 text-right font-bold">Cost/Res</th><th className="py-3 text-right font-bold">ROAS</th><th className="py-3 text-right pr-4 font-bold">Value</th></>
             )}
           </tr>
         </thead>
         <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
           {filteredData.map((row) => (
-            <tr key={row.id} className={`border-b transition-colors
-               ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
-            `}>
-              {/* Conditional ID Rendering based on Debug Mode */}
+            <tr key={row.id} className={`border-b transition-colors ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}`}>
               <td className="py-4 pl-4 font-medium break-words">
-                  {isKlaviyo && !isFlow && ENABLE_DEBUG_MODE && (
-                      <span className="font-mono text-[10px] text-gray-400 mr-2 border border-gray-200 rounded px-1.5 py-0.5 bg-gray-50 select-all">
-                          [{row.id}]
-                      </span>
-                  )}
+                  {isKlaviyo && !isFlow && ENABLE_DEBUG_MODE && <span className="font-mono text-[10px] text-gray-400 mr-2 border border-gray-200 rounded px-1.5 py-0.5 bg-gray-50 select-all">[{row.id}]</span>}
                   {row.name}
               </td>
               {isKlaviyo ? (
                   isFlow ? (
-                      // FLOW ROWS
-                      <>
-                        <td className="py-4 text-right tabular-nums text-xs font-semibold">
-                            <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${
-                                row.status === 'Live' ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-600'
-                            }`}>{row.status}</span>
-                        </td>
-                        <td className="py-4 text-right tabular-nums text-xs">{formatDate(row.updated)}</td>
-                        <td className="py-4 text-right tabular-nums">{row.purchases}</td>
-                        <td className="py-4 text-right pr-4 tabular-nums font-bold text-emerald-600">{fmt(row.purchaseConversionValue)}</td>
-                      </>
+                      <><td className="py-4 text-right"><span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${row.status === 'Live' ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-600'}`}>{row.status}</span></td><td className="py-4 text-right text-xs">{formatDate(row.updated)}</td><td className="py-4 text-right">{row.purchases}</td><td className="py-4 text-right pr-4 font-bold text-emerald-600">{fmt(row.purchaseConversionValue)}</td></>
                   ) : (
-                      // CAMPAIGN ROWS
-                      <>
-                        <td className="py-4 text-right tabular-nums text-xs font-semibold">
-                            <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${
-                                row.status === 'Sent' ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-600'
-                            }`}>{row.status}</span>
-                        </td>
-                        <td className="py-4 text-right tabular-nums text-xs">{formatDate(row.sendDate)}</td>
-                        <td className="py-4 text-right tabular-nums">{row.purchases}</td>
-                        <td className="py-4 text-right pr-4 tabular-nums font-bold text-emerald-600">{fmt(row.purchaseConversionValue)}</td>
-                      </>
+                      <><td className="py-4 text-right"><span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${row.status === 'Sent' ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-600'}`}>{row.status}</span></td><td className="py-4 text-right text-xs">{formatDate(row.sendDate)}</td><td className="py-4 text-right">{row.purchases}</td><td className="py-4 text-right pr-4 font-bold text-emerald-600">{fmt(row.purchaseConversionValue)}</td></>
                   )
               ) : (
-                  // AD PLATFORM ROWS
                   <>
-                    <td className="py-4 text-right tabular-nums">{fmt(row.amountSpent)}</td>
-                    <td className="py-4 text-right tabular-nums">{row.ctr}%</td>
-                    <td className="py-4 text-right tabular-nums">{row.addToCarts}</td>
-                    <td className="py-4 text-right tabular-nums">{fmt(row.costPerAddToCart)}</td>
-                    <td className="py-4 text-right tabular-nums">{row.purchases}</td>
-                    <td className="py-4 text-right tabular-nums">{fmt(row.costPerResult)}</td>
-                    <td className={`py-4 text-right tabular-nums font-bold ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{row.purchaseRoas}x</td>
-                    <td className="py-4 text-right pr-4 tabular-nums">{fmt(row.purchaseConversionValue)}</td>
+                    <td className="py-4 text-right">{fmt(row.amountSpent)}</td>
+                    <td className="py-4 text-right">{valOrDash(row.ctr)}%</td>
+                    <td className="py-4 text-right">{valOrDash(row.addToCarts)}</td>
+                    <td className="py-4 text-right">{fmt(row.costPerAddToCart)}</td>
+                    <td className="py-4 text-right">{valOrDash(row.purchases)}</td>
+                    <td className="py-4 text-right">{fmt(row.costPerResult)}</td>
+                    <td className={`py-4 text-right font-bold ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{valOrDash(row.purchaseRoas)}x</td>
+                    <td className="py-4 text-right pr-4">{fmt(row.purchaseConversionValue)}</td>
                   </>
               )}
             </tr>
@@ -477,7 +294,6 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
 const CustomChartTooltip = ({ active, payload, label, theme }) => {
   if (!active || !payload) return null;
   const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
-  
   return (
     <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
       <p className="mb-2 font-semibold text-sm">{label}</p>
@@ -485,9 +301,7 @@ const CustomChartTooltip = ({ active, payload, label, theme }) => {
         <div key={idx} className="flex items-center gap-2 text-xs mb-1">
           <span className="w-2 h-2 rounded-full" style={{backgroundColor: entry.color}}></span>
           <span className="capitalize">{entry.name}:</span>
-          <span className="font-mono font-bold">
-            {entry.name === 'ROAS' ? `${entry.value}x` : entry.name === 'Purchases' ? entry.value : formatCurrency(entry.value)}
-          </span>
+          <span className="font-mono font-bold">{entry.name === 'ROAS' ? `${entry.value}x` : entry.name === 'Purchases' ? entry.value : formatCurrency(entry.value)}</span>
         </div>
       ))}
     </div>
@@ -505,7 +319,14 @@ export default function Home() {
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  const [platformFilter, setPlatformFilter] = useState('Facebook');
+  // PLATFORM TOGGLES STATE
+  const [visiblePlatforms, setVisiblePlatforms] = useState({
+      facebook: true,
+      google: true,
+      pinterest: true,
+      klaviyo: true
+  });
+
   const [chartType, setChartType] = useState('bar'); 
   const [apiData, setApiData] = useState({ 
       trend: [], 
@@ -538,11 +359,8 @@ export default function Home() {
         localStorage.removeItem('dashboard_login_time');
       }
     }
-
     const storedTheme = localStorage.getItem('dashboard_theme');
-    if (storedTheme) {
-      setTheme(storedTheme);
-    }
+    if (storedTheme) setTheme(storedTheme);
   }, []);
 
   // Clock
@@ -577,10 +395,8 @@ export default function Home() {
   };
 
   const handleLogout = () => {
-    setIsAuthenticated(false);
-    setAuthToken('');
-    localStorage.removeItem('dashboard_token');
-    localStorage.removeItem('dashboard_login_time');
+    setIsAuthenticated(false); setAuthToken('');
+    localStorage.removeItem('dashboard_token'); localStorage.removeItem('dashboard_login_time');
   };
 
   const handleTimeRangeClick = (range) => {
@@ -588,25 +404,66 @@ export default function Home() {
   };
   const handleCustomDateApply = (start, end) => { setCustomStart(start); setCustomEnd(end); setTimeRange('Custom'); setShowDatePicker(false); };
   
+  const togglePlatform = (key) => {
+      setVisiblePlatforms(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  // --- DYNAMIC DATA PROCESSING BASED ON TOGGLES ---
   const processedData = useMemo(() => {
     if (!apiData.trend) return [];
+    
     return apiData.trend.map(day => {
-      let s=0, r=0, c=0, roas=0;
-      if (platformFilter === 'Facebook') { s=day.facebook.spend; r=day.facebook.revenue; c=day.facebook.conversions; roas=day.facebook.roas; }
-      else if (platformFilter === 'Google') { s=day.google.spend; r=day.google.revenue; c=day.google.conversions; roas=day.google.roas; }
-      else if (platformFilter === 'Pinterest') { s=day.pinterest.spend; r=day.pinterest.revenue; c=day.pinterest.conversions; roas=day.pinterest.roas; }
-      else if (platformFilter === 'Klaviyo') { s=0; r=day.klaviyo.revenue; c=day.klaviyo.conversions; roas=0; }
-      else { s=day.spend; r=day.revenue; c=day.conversions; roas=day.roas; }
-      return { name: day.name, spend: s, revenue: r, conversions: c, roas };
+      let dailySpend = 0, dailyRev = 0, dailyConv = 0;
+
+      // Facebook
+      if (visiblePlatforms.facebook) {
+          dailySpend += day.facebook.spend;
+          dailyRev += day.facebook.revenue;
+          dailyConv += day.facebook.conversions;
+      }
+      // Google
+      if (visiblePlatforms.google) {
+          dailySpend += day.google.spend;
+          dailyRev += day.google.revenue;
+          dailyConv += day.google.conversions;
+      }
+      // Pinterest
+      if (visiblePlatforms.pinterest) {
+          dailySpend += day.pinterest.spend;
+          dailyRev += day.pinterest.revenue;
+          dailyConv += day.pinterest.conversions;
+      }
+      // Klaviyo (No spend)
+      if (visiblePlatforms.klaviyo) {
+          dailyRev += day.klaviyo.revenue;
+          dailyConv += day.klaviyo.conversions;
+      }
+
+      const dailyRoas = dailySpend > 0 ? (dailyRev / dailySpend) : 0;
+
+      return { 
+          name: day.name, 
+          spend: Number(dailySpend.toFixed(2)), 
+          revenue: Number(dailyRev.toFixed(2)), 
+          conversions: dailyConv, 
+          roas: Number(dailyRoas.toFixed(2)) 
+      };
     });
-  }, [apiData, platformFilter]);
+  }, [apiData, visiblePlatforms]);
 
   const totals = useMemo(() => {
     const s = processedData.reduce((acc, curr) => acc + curr.spend, 0);
     const r = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
     const c = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
     const roas = s > 0 ? (r / s).toFixed(2) : 0;
-    return { spend: s, revenue: r, roas, conversions: c, spendGrowth: calculateGrowth(processedData, 'spend'), revGrowth: calculateGrowth(processedData, 'revenue'), roasGrowth: calculateRoasGrowth(processedData), convGrowth: calculateGrowth(processedData, 'conversions') };
+    
+    // Calculate growths (simple trend vs previous period simulation)
+    const spendGrowth = calculateGrowth(processedData, 'spend');
+    const revGrowth = calculateGrowth(processedData, 'revenue');
+    const roasGrowth = calculateRoasGrowth(processedData);
+    const convGrowth = calculateGrowth(processedData, 'conversions');
+
+    return { spend: s, revenue: r, roas, conversions: c, spendGrowth, revGrowth, roasGrowth, convGrowth };
   }, [processedData]);
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
@@ -657,24 +514,22 @@ export default function Home() {
           <div className="flex flex-col xl:flex-row justify-between mb-6 gap-6 items-center">
              <div className="min-w-[200px]">
                 <h2 className="text-3xl font-bold">Overview</h2>
-                <p className={`text-sm mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-500'}`}>Data for {platformFilter} Channels</p>
+                <p className={`text-sm mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-500'}`}>Data for Selected Channels</p>
              </div>
+             
+             {/* --- NEW TOGGLE SECTION --- */}
              <div className="flex gap-4 items-center">
-                <div className={`p-1 rounded-lg border shadow-sm flex
-                   ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
-                `}>
-                   {['All', 'Facebook', 'Google', 'Pinterest', 'Klaviyo'].map(p => (
-                     <button key={p} onClick={() => setPlatformFilter(p)} className={`px-4 py-1.5 text-sm font-medium rounded-md 
-                        ${platformFilter === p 
-                           ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-gray-900 text-white') 
-                           : 'text-gray-500'}
-                     `}>{p}</button>
-                   ))}
+                <div className="flex gap-2">
+                    <PlatformToggle label="Facebook" icon={Facebook} colorClass="bg-blue-100 text-blue-600" isActive={visiblePlatforms.facebook} onToggle={() => togglePlatform('facebook')} />
+                    <PlatformToggle label="Google" icon={Search} colorClass="bg-orange-100 text-orange-600" isActive={visiblePlatforms.google} onToggle={() => togglePlatform('google')} />
+                    <PlatformToggle label="Pinterest" icon={Pin} colorClass="bg-red-100 text-red-600" isActive={visiblePlatforms.pinterest} onToggle={() => togglePlatform('pinterest')} />
+                    <PlatformToggle label="Klaviyo (Email)" icon={Mail} colorClass="bg-teal-100 text-teal-600" isActive={visiblePlatforms.klaviyo} onToggle={() => togglePlatform('klaviyo')} />
                 </div>
-                <div className={`p-1 rounded-lg border shadow-sm flex overflow-x-auto max-w-[600px]
+
+                <div className={`ml-4 p-1 rounded-lg border shadow-sm flex overflow-x-auto max-w-[400px]
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
-                   {['Today', 'Yesterday', '7D', '14D', '30D', 'MTD', '90D', 'YTD', '365D', 'Lifetime', 'Custom'].map(r => (
+                   {['Today', 'Yesterday', '7D', '14D', '30D', 'MTD', '90D', 'YTD', 'Lifetime', 'Custom'].map(r => (
                      <button key={r} onClick={() => handleTimeRangeClick(r)} className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap 
                         ${timeRange === r 
                            ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-blue-600 text-white') 
@@ -689,6 +544,7 @@ export default function Home() {
              <div className="h-[600px] flex flex-col items-center justify-center text-gray-400"><Loader2 className="w-10 h-10 animate-spin mb-4" /><p>Fetching Data...</p></div>
           ) : (
             <>
+              {/* --- TOTALS CARDS (DYNAMIC BASED ON TOGGLES) --- */}
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
                 <MetricCard title="Total Spend" value={formatCurrency(totals.spend)} change={totals.spendGrowth} isPositive={true} icon={DollarSign} subValue="Ad Spend" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Total Revenue" value={formatCurrency(totals.revenue)} change={totals.revGrowth} isPositive={totals.revGrowth > 0} icon={CreditCard} subValue="Revenue" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
@@ -696,12 +552,13 @@ export default function Home() {
                 <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
               </div>
 
+              {/* --- MAIN CHART --- */}
               <div className="grid grid-cols-1 mb-10">
                 <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
                 `}>
                    <div className="flex justify-between items-center mb-8">
-                      <h3 className="font-bold text-lg">Performance Trends</h3>
+                      <h3 className="font-bold text-lg">Performance Trends (Blended)</h3>
                       <div className="flex items-center gap-4">
                         <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
                            <button onClick={() => setChartType('bar')} className={`p-1.5 rounded-md ${chartType === 'bar' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><BarChart2 className="w-4 h-4" /></button>
@@ -745,39 +602,45 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* GRID: AD PLATFORMS */}
+              {/* --- CAMPAIGN TABLES (VISIBILITY CONTROLLED BY TOGGLES) --- */}
               <div className="grid grid-cols-1 gap-8 mb-8">
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
-                    <CampaignTable data={apiData.campaigns.facebook} theme={theme} />
-                 </div>
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Search className={`w-5 h-5 ${theme === 'cute' ? 'text-orange-500' : 'text-orange-600'}`} /><h3 className="font-bold">Google Ads</h3></div>
-                    <CampaignTable data={apiData.campaigns.google} theme={theme} />
-                 </div>
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Pin className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-red-600'}`} /><h3 className="font-bold">Pinterest Ads</h3></div>
-                    <CampaignTable data={apiData.campaigns.pinterest} theme={theme} />
-                 </div>
+                 {visiblePlatforms.facebook && (
+                     <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                        <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
+                        <CampaignTable data={apiData.campaigns.facebook} theme={theme} />
+                     </div>
+                 )}
+                 
+                 {visiblePlatforms.google && (
+                     <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                        <div className="flex items-center space-x-2 mb-6"><Search className={`w-5 h-5 ${theme === 'cute' ? 'text-orange-500' : 'text-orange-600'}`} /><h3 className="font-bold">Google Ads</h3></div>
+                        <CampaignTable data={apiData.campaigns.google} theme={theme} />
+                     </div>
+                 )}
+
+                 {visiblePlatforms.pinterest && (
+                     <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                        <div className="flex items-center space-x-2 mb-6"><Pin className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-red-600'}`} /><h3 className="font-bold">Pinterest Ads</h3></div>
+                        <CampaignTable data={apiData.campaigns.pinterest} theme={theme} />
+                     </div>
+                 )}
               </div>
 
-              {/* GRID: KLAVIYO CAMPAIGNS & FLOWS - FULL WIDTH */}
-              <div className="flex flex-col gap-8 mb-8 mt-8">
-                 {/* 1. Campaigns Table (Full Width) */}
-                 <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
-                    <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
-                    
-                    {/* NEW KLAVIYO DEBUGGER SECTION */}
-                    <KlaviyoDebugTool theme={theme} authToken={authToken} />
-                 </div>
+              {/* --- KLAVIYO TABLES --- */}
+              {visiblePlatforms.klaviyo && (
+                  <div className="flex flex-col gap-8 mb-8 mt-8">
+                     <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                        <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
+                        <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
+                        <KlaviyoDebugTool theme={theme} authToken={authToken} />
+                     </div>
 
-                 {/* 2. Flows Table (Full Width, Stacked Below) */}
-                 <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
-                    <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} isFlow={true} />
-                 </div>
-              </div>
+                     <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                        <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
+                        <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} isFlow={true} />
+                     </div>
+                  </div>
+              )}
 
               <DebugPanel debug={apiData.debug} />
             </>
