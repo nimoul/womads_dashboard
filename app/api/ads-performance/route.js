@@ -70,6 +70,28 @@ const getDateRange = (range, customStart, customEnd) => {
   return { start: formatDate(start), end: formatDate(end) };
 };
 
+// --- PAGINATION HELPER (NEW) ---
+async function fetchAllKlaviyoItems(url, headers) {
+    let allItems = [];
+    let nextLink = url;
+    let pageCount = 0;
+    
+    // Safety limit: 10 pages (~500 items) to prevent timeouts
+    while (nextLink && pageCount < 10) {
+        try {
+            const res = await fetch(nextLink, { headers });
+            const json = await res.json();
+            if (json.data) allItems = [...allItems, ...json.data];
+            nextLink = json.links?.next; // Klaviyo provides the full URL for the next page
+            pageCount++;
+        } catch (e) {
+            console.error("Pagination Error:", e);
+            break;
+        }
+    }
+    return allItems;
+}
+
 // --- GOOGLE TOKEN ---
 async function getGoogleAccessToken() {
   const refresh_token = process.env.GOOGLE_ADS_REFRESH_TOKEN?.trim();
@@ -170,7 +192,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (NEW REPORT API METHOD) ---
+    // --- KLAVIYO (UPDATED WITH FETCH ALL) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
@@ -184,11 +206,8 @@ export async function GET(request) {
             const res = await fetch(nextLink, { headers: kHeaders });
             const json = await res.json();
             const metrics = json.data || [];
-            
-            // Look for Placed Order (Shopify) or generic Placed Order
             let candidate = metrics.find(m => m.attributes.name === "Placed Order");
-            if (!candidate) candidate = metrics.find(m => m.attributes.name === "Ordered Product"); // Fallback
-            
+            if (!candidate) candidate = metrics.find(m => m.attributes.name === "Ordered Product");
             if (candidate) { salesId = candidate.id; }
             nextLink = json.links?.next;
             pages++;
@@ -196,9 +215,10 @@ export async function GET(request) {
 
         if (!salesId) { debugLog.klaviyo.status = "Metric Missing"; return null; }
         
-        // 2. Parallel Requests: Daily Trend + Campaign List + Flow List
-        const [trendRes, campListRes, flowListRes] = await Promise.all([
-             // A. Daily Trend (Metric Aggregate) - Best for the line chart
+        // 2. Fetch Lists (Using helper to get ALL pages)
+        // Note: For metadata lists, we don't filter by date. We fetch everything to populate the table.
+        const [trendRes, allCampaigns, allFlows] = await Promise.all([
+             // Trend (still respects selected date for the chart)
              fetch('https://a.klaviyo.com/api/metric-aggregates/', {
                 method: 'POST', headers: kHeaders,
                 body: JSON.stringify({
@@ -209,41 +229,29 @@ export async function GET(request) {
                             "interval": "day",
                             "measurements": ["count", "sum_value"],
                             "filter": [`greater-or-equal(datetime,${startDate}T00:00:00)`,`less-than(datetime,${endDate}T23:59:59)`],
-                            "by": ["$attributed_message"] // Required to ensure it's attributed revenue
+                            "by": ["$attributed_message"]
                         }
                     }
                 })
              }),
-             // B. Campaigns List (Only Emails)
-             fetch('https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,\'email\')&fields[campaign]=name,status,send_time,scheduled_at', { headers: kHeaders }),
-             // C. Flows List
-             fetch('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', { headers: kHeaders })
+             // Fetch ALL Campaigns (Email only)
+             fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,\'email\')&fields[campaign]=name,status,send_time,scheduled_at', kHeaders),
+             // Fetch ALL Flows
+             fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders)
         ]);
 
         const trendJson = await trendRes.json();
-        const campListJson = await campListRes.json();
-        const flowListJson = await flowListRes.json();
+        
+        // 3. WIDE Range for Reports
+        // The user wants to see data even if they select a narrow range on the dashboard.
+        // We will fetch stats for the last 90 days for the table view to ensure numbers show up.
+        const reportStart = new Date();
+        reportStart.setDate(reportStart.getDate() - 90); // 90 Days back
+        const reportStartStr = reportStart.toISOString().split('T')[0];
+        const reportEndStr = new Date().toISOString().split('T')[0];
 
-        // 3. Process Daily Trend
-        const dailyTrend = {};
-        if (trendJson.data?.attributes?.dates) {
-            const dates = trendJson.data.attributes.dates;
-            const results = trendJson.data.attributes.data;
-            results.forEach(item => {
-                 item.measurements.sum_value.forEach((val, idx) => {
-                     const dateKey = dates[idx].split('T')[0];
-                     if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
-                     dailyTrend[dateKey].rev += val;
-                     dailyTrend[dateKey].count += item.measurements.count[idx];
-                 });
-            });
-        }
-
-        // 4. Fetch Stats Reports (Campaigns & Flows)
-        const campaignIds = campListJson.data?.map(c => c.id) || [];
-        const flowIds = flowListJson.data?.map(f => f.id) || [];
-
-        // We use the Report endpoint to get the stats matching the UI
+        // 4. Fetch Stats Reports (Batched if necessary, but Report API handles groups well)
+        // We group by ID.
         const [campStatsRes, flowStatsRes] = await Promise.all([
              // Campaigns Report
              fetch('https://a.klaviyo.com/api/campaign-values-reports/', {
@@ -252,7 +260,7 @@ export async function GET(request) {
                      "data": {
                          "type": "campaign-values-report",
                          "attributes": {
-                             "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
+                             "timeframe": { "start": `${reportStartStr}T00:00:00`, "end": `${reportEndStr}T23:59:59` },
                              "statistics": ["open_rate", "click_rate", "conversion_value", "count"],
                              "group_by": ["campaign_id"],
                              "conversion_metric_id": salesId
@@ -267,8 +275,8 @@ export async function GET(request) {
                      "data": {
                          "type": "flow-values-report",
                          "attributes": {
-                             "timeframe": { "start": `${startDate}T00:00:00`, "end": `${endDate}T23:59:59` },
-                             "statistics": ["conversion_value", "unique_recipients", "count"], // Need recipients for RPR
+                             "timeframe": { "start": `${reportStartStr}T00:00:00`, "end": `${reportEndStr}T23:59:59` },
+                             "statistics": ["conversion_value", "unique_recipients", "count"],
                              "group_by": ["flow_id"],
                              "conversion_metric_id": salesId
                          }
@@ -289,22 +297,20 @@ export async function GET(request) {
             });
         }
 
-        if (campListJson.data) {
-            campListJson.data.forEach(c => {
+        if (allCampaigns) {
+            allCampaigns.forEach(c => {
                 const stats = cStatsMap[c.id] || { open_rate: 0, click_rate: 0, conversion_value: 0, count: 0 };
-                // Only include if stats exist OR it was sent recently
-                if (stats.conversion_value > 0 || c.attributes.status === 'Sent') {
-                    finalCampaigns.push({
-                        id: c.id,
-                        name: c.attributes.name,
-                        status: c.attributes.status,
-                        sendDate: c.attributes.send_time || c.attributes.scheduled_at,
-                        openRate: (stats.open_rate * 100).toFixed(2),
-                        clickRate: (stats.click_rate * 100).toFixed(2),
-                        purchases: stats.count,
-                        purchaseConversionValue: stats.conversion_value
-                    });
-                }
+                // REMOVED FILTER: We push ALL campaigns now, even if 0 stats
+                finalCampaigns.push({
+                    id: c.id,
+                    name: c.attributes.name,
+                    status: c.attributes.status,
+                    sendDate: c.attributes.send_time || c.attributes.scheduled_at,
+                    openRate: (stats.open_rate * 100).toFixed(2),
+                    clickRate: (stats.click_rate * 100).toFixed(2),
+                    purchases: stats.count,
+                    purchaseConversionValue: stats.conversion_value
+                });
             });
         }
 
@@ -317,28 +323,40 @@ export async function GET(request) {
             });
         }
 
-        if (flowListJson.data) {
-            flowListJson.data.forEach(f => {
+        if (allFlows) {
+            allFlows.forEach(f => {
                 const stats = fStatsMap[f.id] || { conversion_value: 0, unique_recipients: 0 };
-                // RPR Calculation: Revenue / Unique Recipients
                 const rpr = stats.unique_recipients > 0 ? (stats.conversion_value / stats.unique_recipients) : 0;
                 
-                // Only show flows with activity or Live status
-                if (stats.conversion_value > 0 || f.attributes.status === 'Live') {
-                    finalFlows.push({
-                        id: f.id,
-                        name: f.attributes.name,
-                        status: f.attributes.status,
-                        updated: f.attributes.updated,
-                        purchases: 0, // Flows usually track 'Revenue' primarily in dashboards
-                        purchaseConversionValue: stats.conversion_value,
-                        revenuePerRecipient: rpr.toFixed(2)
-                    });
-                }
+                // REMOVED FILTER: Push ALL flows.
+                finalFlows.push({
+                    id: f.id,
+                    name: f.attributes.name,
+                    status: f.attributes.status,
+                    updated: f.attributes.updated,
+                    purchases: 0, 
+                    purchaseConversionValue: stats.conversion_value, // This is Revenue
+                    revenuePerRecipient: rpr.toFixed(2)
+                });
             });
         }
 
-        // Sort by Revenue
+        // Process Trend for Chart (Using the selected date range)
+        const dailyTrend = {};
+        if (trendJson.data?.attributes?.dates) {
+            const dates = trendJson.data.attributes.dates;
+            const results = trendJson.data.attributes.data;
+            results.forEach(item => {
+                 item.measurements.sum_value.forEach((val, idx) => {
+                     const dateKey = dates[idx].split('T')[0];
+                     if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
+                     dailyTrend[dateKey].rev += val;
+                     dailyTrend[dateKey].count += item.measurements.count[idx];
+                 });
+            });
+        }
+
+        // Sort by Revenue (Desc)
         finalCampaigns.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
         finalFlows.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
