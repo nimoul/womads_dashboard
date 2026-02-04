@@ -26,8 +26,9 @@ const getDateRange = (range, customStart, customEnd) => {
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
   }
-  const pacificString = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
-  const anchor = new Date(pacificString);
+  // CHANGED: Use America/New_York
+  const estString = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const anchor = new Date(estString);
   const formatDate = (date) => date.toISOString().split('T')[0];
   let start = new Date(anchor);
   let end = new Date(anchor);
@@ -240,7 +241,7 @@ export async function GET(request) {
   const customEnd = searchParams.get('end');
 
   const { start: startDate, end: endDate } = getDateRange(range, customStart, customEnd);
-  debugLog.dateRange = { start: startDate, end: endDate, timezone: 'PT' };
+  debugLog.dateRange = { start: startDate, end: endDate, timezone: 'EST' };
 
   const fbToken = process.env.FACEBOOK_ACCESS_TOKEN?.trim();
   const fbId = process.env.FACEBOOK_AD_ACCOUNT_ID?.trim();
@@ -262,7 +263,8 @@ export async function GET(request) {
         const res = await fetch(url);
         const json = await res.json();
         if (json.error) { debugLog.facebook.status = json.error.message; return null; }
-        const campUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_range=${timeRangeJSON}&limit=1000&fields=campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
+        // CHANGED: Added effective_status to fields
+        const campUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_range=${timeRangeJSON}&limit=1000&fields=campaign_name,effective_status,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
         const campRes = await fetch(campUrl);
         const campJson = await campRes.json();
         debugLog.facebook.status = 'Success';
@@ -304,7 +306,7 @@ export async function GET(request) {
         const json = await res.json();
         if (json.code) { debugLog.pinterest.status = json.message; return null; }
         const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
-        const campParams = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_VALUE_IN_MICRO_DOLLAR', granularity: 'TOTAL' });
+        const campParams = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_VALUE_IN_MICRO_DOLLAR', granularity: 'TOTAL' });
         const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
         const campJson = await campRes.json();
         debugLog.pinterest.status = 'Success';
@@ -618,7 +620,8 @@ export async function GET(request) {
             const atc = getActionValue(c.actions, 'add_to_cart') || getActionValue(c.actions, 'omni_add_to_cart');
             
             return {
-                id: c.id, name: c.campaign_name, status: 'Active',
+                id: c.id, name: c.campaign_name, 
+                status: c.effective_status || 'Unknown', // Mapped from effective_status
                 amountSpent: spend, 
                 ctr: c.impressions ? ((c.inline_link_clicks/c.impressions)*100).toFixed(2) : 0,
                 addToCarts: atc,
@@ -674,10 +677,11 @@ export async function GET(request) {
             const rev = row.TOTAL_VALUE_IN_MICRO_DOLLAR / 1000000;
             
             return {
-                id: row.CAMPAIGN_ID, name: row.CAMPAIGN_NAME, status: 'Active',
+                id: row.CAMPAIGN_ID, name: row.CAMPAIGN_NAME, 
+                status: row.CAMPAIGN_STATUS || 'Active', // Pinterest status mapping
                 amountSpent: spend, 
                 ctr: row.TOTAL_IMPRESSION ? ((row.TOTAL_CLICKTHROUGH/row.TOTAL_IMPRESSION)*100).toFixed(2) : 0,
-                addToCarts: 0, // Requires additional col request
+                addToCarts: 0, 
                 costPerAddToCart: 0,
                 purchases: purchases, 
                 costPerResult: purchases > 0 ? (spend / purchases) : 0,
