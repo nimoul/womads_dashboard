@@ -574,7 +574,7 @@ export default function Home() {
 
   // Clock
   useEffect(() => {
-    // CHANGED: Use America/New_York
+    // CHANGED: Use America/New_York (EST)
     const t = () => setCurrentTime(new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }));
     t(); const i = setInterval(t, 60000); return () => clearInterval(i);
   }, []);
