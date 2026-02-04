@@ -75,8 +75,8 @@ async function fetchAllKlaviyoItems(url, headers, debugLogArray) {
     let allItems = [];
     let nextLink = url;
     let pageCount = 0;
-    // Limit to 15 pages to ensure we get enough history without timing out
-    while (nextLink && pageCount < 15) { 
+    // Limit to 10 pages to ensure speed
+    while (nextLink && pageCount < 10) { 
         try {
             const res = await fetch(nextLink, { headers });
             if (!res.ok) {
@@ -210,7 +210,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-// --- KLAVIYO (FIXED: CHANNEL FILTERS + RELATIONSHIP MAPPING) ---
+    // --- KLAVIYO (ITERATIVE BRIDGE STRATEGY - FIXED) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 
@@ -242,7 +242,6 @@ export async function GET(request) {
         }
         
         // 2. Prepare Payloads (Aggregates)
-        // Group by "$attributed_message" is correct for Campaigns
         const campaignAggPayload = {
             "data": {
                 "type": "metric-aggregate",
@@ -269,20 +268,20 @@ export async function GET(request) {
             }
         };
 
-        // 3. FETCH DATA 
-        // FIX: Split Campaigns into Email & SMS, and use include=campaign_messages to get the IDs
+        // 3. FETCH DATA (NO INCLUDES, NO ROOT CAMPAIGN-MESSAGES)
+        // We removed 'include' parameters because they cause 400s.
+        // We added 'sort=-updated_at' to get recent campaigns first.
         const fieldsParam = 'fields[campaign]=name,status,send_time,scheduled_at,updated_at';
-        const includeParam = 'include=campaign_messages';
         
         const [emailCampaigns, smsCampaigns, allFlows, campAggRes, flowAggRes] = await Promise.all([
              // A. Email Campaigns
              fetchAllKlaviyoItems(
-                `https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,'email')&${fieldsParam}&${includeParam}`, 
+                `https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,'email')&sort=-updated_at&${fieldsParam}`, 
                 kHeaders, debugLog.klaviyo.logs
              ),
              // B. SMS Campaigns
              fetchAllKlaviyoItems(
-                `https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,'sms')&${fieldsParam}&${includeParam}`, 
+                `https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,'sms')&sort=-updated_at&${fieldsParam}`, 
                 kHeaders, debugLog.klaviyo.logs
              ),
              // C. Flows
@@ -295,40 +294,51 @@ export async function GET(request) {
         const campAggJson = await campAggRes.json();
         const flowAggJson = await flowAggRes.json();
         
-        // Merge Campaigns
-        const allCampaigns = [...(emailCampaigns || []), ...(smsCampaigns || [])];
-        diagnosticData.step2_campaignsCount = allCampaigns.length;
+        // Merge & Prepare Campaigns
+        // We limit to the top 50 most recent combined campaigns to avoid rate limits during the next step
+        const allCampaignsRaw = [...(emailCampaigns || []), ...(smsCampaigns || [])];
+        diagnosticData.step2_campaignsCount = allCampaignsRaw.length;
 
-        // 4. MAP DATA
+        // 4. PARALLEL BRIDGE: Fetch Messages for each Campaign
+        // This is the ONLY reliable way to map Campaign ID <-> Message ID without 400/405 errors.
+        // We fetch messages for the campaigns found above.
         const campaignMap = {}; // ID -> Campaign Object
         const messageToCampaignMap = {}; // MessageID -> Campaign Object
 
-        if (allCampaigns) {
-            allCampaigns.forEach(c => {
-                // 1. Create Master Campaign Object
-                let rawStatus = c.attributes.status || 'Unknown';
-                let formattedStatus = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase();
+        // Limit to 40 recent campaigns to prevent Vercel timeouts
+        const campaignsToProcess = allCampaignsRaw.slice(0, 40);
 
-                const campObj = {
-                    id: c.id,
-                    name: c.attributes.name,
-                    status: formattedStatus,
-                    sendDate: c.attributes.send_time || c.attributes.scheduled_at || c.attributes.updated_at,
-                    purchases: 0,
-                    purchaseConversionValue: 0,
-                };
-                
-                campaignMap[c.id] = campObj;
+        await Promise.all(campaignsToProcess.map(async (c) => {
+             let rawStatus = c.attributes.status || 'Unknown';
+             let formattedStatus = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase();
+             
+             const campObj = {
+                 id: c.id,
+                 name: c.attributes.name,
+                 status: formattedStatus,
+                 sendDate: c.attributes.send_time || c.attributes.scheduled_at || c.attributes.updated_at,
+                 purchases: 0,
+                 purchaseConversionValue: 0,
+             };
+             campaignMap[c.id] = campObj;
 
-                // 2. Map Message IDs to this Campaign
-                // The include=campaign_messages ensures this relationship data exists
-                if (c.relationships && c.relationships.campaign_messages && c.relationships.campaign_messages.data) {
-                    c.relationships.campaign_messages.data.forEach(msgRef => {
-                        messageToCampaignMap[msgRef.id] = campObj;
-                    });
-                }
-            });
-        }
+             // Fetch the message ID for this specific campaign
+             // This endpoint IS allowed (unlike the global one)
+             try {
+                 const msgRes = await fetch(`https://a.klaviyo.com/api/campaigns/${c.id}/campaign-messages/?fields[campaign-message]=id`, { headers: kHeaders });
+                 if (msgRes.ok) {
+                     const msgJson = await msgRes.json();
+                     if (msgJson.data) {
+                         msgJson.data.forEach(m => {
+                             messageToCampaignMap[m.id] = campObj;
+                         });
+                     }
+                 }
+             } catch(err) {
+                 // Ignore individual message fetch errors to keep dashboard alive
+                 console.error(`Failed to fetch messages for campaign ${c.id}`);
+             }
+        }));
 
         // 5. PROCESS REVENUE (Aggregates)
         const validCampaignMessageIds = new Set();
@@ -342,9 +352,7 @@ export async function GET(request) {
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
 
                 if (totalRev > 0 || totalCount > 0) {
-                    // LINK REVENUE TO CAMPAIGN
                     const matchedCampaign = messageToCampaignMap[messageId];
-                    
                     if (matchedCampaign) {
                         matchedCampaign.purchases += totalCount;
                         matchedCampaign.purchaseConversionValue += totalRev;
@@ -353,7 +361,7 @@ export async function GET(request) {
                         processedCampaignIds.add(matchedCampaign.id);
                         diagnosticData.step3_mappedCount++;
                     } else {
-                        // Handle Unmapped
+                        // Unmapped (older campaigns not in top 40, or deleted)
                         if (messageId && messageId.length === 26) { 
                              finalCampaignsList.push({
                                 id: messageId,
@@ -372,7 +380,6 @@ export async function GET(request) {
 
         // 6. BUILD FINAL LIST
         Object.values(campaignMap).forEach(c => {
-            // Show if it has revenue OR if it was recently sent/sending
             if (processedCampaignIds.has(c.id) || c.status === 'Sent' || c.status === 'Sending') {
                 if (!finalCampaignsList.includes(c)) {
                      finalCampaignsList.push(c);
@@ -408,12 +415,10 @@ export async function GET(request) {
             });
         }
 
-        // 8. PROCESS TREND (For Chart)
+        // 8. PROCESS TREND
         const dailyTrend = {};
         if (campAggJson.data?.attributes?.dates) {
             const dates = campAggJson.data.attributes.dates;
-            
-            // Campaign Revenue
             campAggJson.data.attributes.data.forEach(item => {
                  const messageId = item.dimensions[0];
                  if (validCampaignMessageIds.has(messageId) || (messageId && messageId.length === 26)) {
@@ -426,7 +431,6 @@ export async function GET(request) {
                  }
             });
 
-            // Flow Revenue
             if (flowAggJson.data?.attributes?.data) {
                 flowAggJson.data.attributes.data.forEach(item => {
                       item.measurements.sum_value.forEach((val, idx) => {
@@ -538,7 +542,7 @@ export async function GET(request) {
     if (klaviyoData && klaviyoData.trend) {
         klaviyoCampaigns = klaviyoData.campaigns || [];
         klaviyoFlows = klaviyoData.flows || [];
-        klaviyoDiagnostics = klaviyoData.diagnosticData || {}; // Pass diagnostics
+        klaviyoDiagnostics = klaviyoData.diagnosticData || {}; 
         
         Object.entries(klaviyoData.trend).forEach(([date, val]) => {
              const entry = getOrInitDate(date);
@@ -570,7 +574,7 @@ export async function GET(request) {
         pinterest: pinterestCampaigns, 
         klaviyoCampaigns, 
         klaviyoFlows,
-        klaviyoDiagnostics // <--- IMPORTANT: Passing this to frontend
+        klaviyoDiagnostics 
     }, 
     dateRange: { start: startDate, end: endDate }
   });
