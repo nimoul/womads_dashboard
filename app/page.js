@@ -12,7 +12,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -358,6 +358,27 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
   </div>
 );
 
+const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, colorClass, theme }) => (
+    <div className={`p-5 rounded-3xl border shadow-sm flex flex-col justify-between
+      ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
+    `}>
+        <div className="flex items-center gap-3 mb-4">
+            <div className={`p-2 rounded-xl ${colorClass} bg-opacity-10`}>
+                <Icon className={`w-4 h-4 ${colorClass.replace('bg-', 'text-')}`} />
+            </div>
+            <h4 className="font-bold text-sm text-gray-600 dark:text-gray-300">{title}</h4>
+        </div>
+        <div>
+             <p className="text-xs text-gray-400 uppercase font-bold tracking-wider mb-1">Revenue</p>
+             <div className="text-xl font-bold mb-3">{formatCurrency(revenue)}</div>
+             <div className="flex justify-between items-center border-t pt-3 border-gray-100 dark:border-gray-700">
+                 <span className="text-xs text-gray-400">Orders</span>
+                 <span className="text-sm font-bold font-mono">{orders}</span>
+             </div>
+        </div>
+    </div>
+);
+
 const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   if (!data || data.length === 0) return <div className="p-6 text-gray-400 text-sm">No active items found.</div>;
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
@@ -505,7 +526,14 @@ export default function Home() {
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  const [platformFilter, setPlatformFilter] = useState('Facebook');
+  // CHANGED: Platform toggle state (Facebook default true)
+  const [toggles, setToggles] = useState({
+      facebook: true,
+      google: false,
+      pinterest: false,
+      klaviyo: false
+  });
+  
   const [chartType, setChartType] = useState('bar'); 
   const [apiData, setApiData] = useState({ 
       trend: [], 
@@ -588,26 +616,92 @@ export default function Home() {
   };
   const handleCustomDateApply = (start, end) => { setCustomStart(start); setCustomEnd(end); setTimeRange('Custom'); setShowDatePicker(false); };
   
+  const togglePlatform = (p) => {
+      setToggles(prev => ({ ...prev, [p]: !prev[p] }));
+  };
+
+  // Process data based on toggles for Graph
   const processedData = useMemo(() => {
     if (!apiData.trend) return [];
     return apiData.trend.map(day => {
-      let s=0, r=0, c=0, roas=0;
-      if (platformFilter === 'Facebook') { s=day.facebook.spend; r=day.facebook.revenue; c=day.facebook.conversions; roas=day.facebook.roas; }
-      else if (platformFilter === 'Google') { s=day.google.spend; r=day.google.revenue; c=day.google.conversions; roas=day.google.roas; }
-      else if (platformFilter === 'Pinterest') { s=day.pinterest.spend; r=day.pinterest.revenue; c=day.pinterest.conversions; roas=day.pinterest.roas; }
-      else if (platformFilter === 'Klaviyo') { s=0; r=day.klaviyo.revenue; c=day.klaviyo.conversions; roas=0; }
-      else { s=day.spend; r=day.revenue; c=day.conversions; roas=day.roas; }
-      return { name: day.name, spend: s, revenue: r, conversions: c, roas };
+      let s = 0, r = 0, c = 0;
+      
+      // Sum up toggled platforms
+      if (toggles.facebook) { s += day.facebook.spend; r += day.facebook.revenue; c += day.facebook.conversions; }
+      if (toggles.google) { s += day.google.spend; r += day.google.revenue; c += day.google.conversions; }
+      if (toggles.pinterest) { s += day.pinterest.spend; r += day.pinterest.revenue; c += day.pinterest.conversions; }
+      if (toggles.klaviyo) { r += day.klaviyo.revenue; c += day.klaviyo.conversions; }
+
+      // Blended ROAS for graph point: (Total Rev / Total Spend)
+      const roas = s > 0 ? (r / s).toFixed(2) : 0;
+      
+      return { name: day.name, spend: s, revenue: r, conversions: c, roas: Number(roas) };
     });
-  }, [apiData, platformFilter]);
+  }, [apiData, toggles]);
 
   const totals = useMemo(() => {
     const s = processedData.reduce((acc, curr) => acc + curr.spend, 0);
     const r = processedData.reduce((acc, curr) => acc + curr.revenue, 0);
     const c = processedData.reduce((acc, curr) => acc + curr.conversions, 0);
-    const roas = s > 0 ? (r / s).toFixed(2) : 0;
-    return { spend: s, revenue: r, roas, conversions: c, spendGrowth: calculateGrowth(processedData, 'spend'), revGrowth: calculateGrowth(processedData, 'revenue'), roasGrowth: calculateRoasGrowth(processedData), convGrowth: calculateGrowth(processedData, 'conversions') };
-  }, [processedData]);
+    
+    // CALCULATE GLOBAL ROAS
+    // Requirement: Weighted ROAS of toggled ON PAID platforms only (exclude email)
+    // We must re-calculate totals specifically for the paid platforms that are currently toggled ON
+    let paidSpend = 0;
+    let paidRevenue = 0;
+
+    if (apiData.trend) {
+        apiData.trend.forEach(day => {
+            if (toggles.facebook) { paidSpend += day.facebook.spend; paidRevenue += day.facebook.revenue; }
+            if (toggles.google) { paidSpend += day.google.spend; paidRevenue += day.google.revenue; }
+            if (toggles.pinterest) { paidSpend += day.pinterest.spend; paidRevenue += day.pinterest.revenue; }
+            // Klaviyo explicitly excluded from ROAS calculation
+        });
+    }
+
+    const roas = paidSpend > 0 ? (paidRevenue / paidSpend).toFixed(2) : 0;
+
+    return { 
+        spend: s, 
+        revenue: r, 
+        roas, 
+        conversions: c, 
+        spendGrowth: calculateGrowth(processedData, 'spend'), 
+        revGrowth: calculateGrowth(processedData, 'revenue'), 
+        roasGrowth: calculateRoasGrowth(processedData), // Note: this compares graph points
+        convGrowth: calculateGrowth(processedData, 'conversions') 
+    };
+  }, [processedData, apiData, toggles]);
+
+  // Aggregate totals for the individual platform cards
+  const platformTotals = useMemo(() => {
+      const sums = {
+          facebook: { revenue: 0, orders: 0 },
+          google: { revenue: 0, orders: 0 },
+          pinterest: { revenue: 0, orders: 0 },
+          klaviyoCampaigns: { revenue: 0, orders: 0 },
+          klaviyoFlows: { revenue: 0, orders: 0 }
+      };
+
+      // Sum from table data as it's the most granular source for campaigns vs flows
+      if (apiData.campaigns.facebook) {
+          apiData.campaigns.facebook.forEach(c => { sums.facebook.revenue += c.purchaseConversionValue; sums.facebook.orders += c.purchases; });
+      }
+      if (apiData.campaigns.google) {
+          apiData.campaigns.google.forEach(c => { sums.google.revenue += c.purchaseConversionValue; sums.google.orders += c.purchases; });
+      }
+      if (apiData.campaigns.pinterest) {
+          apiData.campaigns.pinterest.forEach(c => { sums.pinterest.revenue += c.purchaseConversionValue; sums.pinterest.orders += c.purchases; });
+      }
+      if (apiData.campaigns.klaviyoCampaigns) {
+          apiData.campaigns.klaviyoCampaigns.forEach(c => { sums.klaviyoCampaigns.revenue += c.purchaseConversionValue; sums.klaviyoCampaigns.orders += c.purchases; });
+      }
+      if (apiData.campaigns.klaviyoFlows) {
+          apiData.campaigns.klaviyoFlows.forEach(c => { sums.klaviyoFlows.revenue += c.purchaseConversionValue; sums.klaviyoFlows.orders += c.purchases; });
+      }
+      return sums;
+  }, [apiData]);
+
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
   const getThemeColors = () => {
@@ -637,17 +731,17 @@ export default function Home() {
                {apiData.source === 'mock' && <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-800 rounded">Demo Mode</span>}
                <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
                <div className={`hidden lg:flex items-center px-4 py-1.5 rounded-full border
-                  ${theme === 'cute' ? 'bg-white border-pink-100 text-pink-400' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}
+                 ${theme === 'cute' ? 'bg-white border-pink-100 text-pink-400' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}
                `}><span className="text-xs font-bold mr-2">PT</span><span className="text-sm font-mono">{currentTime}</span></div>
                <button onClick={toggleTheme} className={`p-2 rounded-full border shadow-sm 
-                  ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400 hover:text-pink-600' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700'}
+                 ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400 hover:text-pink-600' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700'}
                `}>
                  {theme === 'light' && <Moon className="w-5 h-5" />}
                  {theme === 'dark' && <Heart className="w-5 h-5" />}
                  {theme === 'cute' && <Sun className="w-5 h-5" />}
                </button>
                <button onClick={handleLogout} className={`p-2 rounded-full border shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 group
-                  ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700 text-gray-500'}
+                 ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700 text-gray-500'}
                `}><LogOut className="w-5 h-5 group-hover:text-red-500" /></button>
             </div>
           </div>
@@ -657,28 +751,37 @@ export default function Home() {
           <div className="flex flex-col xl:flex-row justify-between mb-6 gap-6 items-center">
              <div className="min-w-[200px]">
                 <h2 className="text-3xl font-bold">Overview</h2>
-                <p className={`text-sm mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-500'}`}>Data for {platformFilter} Channels</p>
+                <p className={`text-sm mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-500'}`}>Combined Performance</p>
              </div>
-             <div className="flex gap-4 items-center">
-                <div className={`p-1 rounded-lg border shadow-sm flex
+             <div className="flex flex-col md:flex-row gap-4 items-center">
+                {/* CHANGED: TOGGLES INSTEAD OF SWATCHES */}
+                <div className={`p-1.5 rounded-xl border shadow-sm flex items-center gap-2
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
-                   {['All', 'Facebook', 'Google', 'Pinterest', 'Klaviyo'].map(p => (
-                     <button key={p} onClick={() => setPlatformFilter(p)} className={`px-4 py-1.5 text-sm font-medium rounded-md 
-                        ${platformFilter === p 
-                           ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-gray-900 text-white') 
-                           : 'text-gray-500'}
-                     `}>{p}</button>
-                   ))}
+                    {['facebook', 'google', 'pinterest', 'klaviyo'].map(p => (
+                        <button 
+                            key={p} 
+                            onClick={() => togglePlatform(p)}
+                            className={`px-3 py-2 text-xs font-bold uppercase rounded-lg flex items-center gap-2 transition-all
+                                ${toggles[p] 
+                                    ? (theme === 'cute' ? 'bg-pink-100 text-pink-700' : 'bg-gray-900 text-white dark:bg-gray-700') 
+                                    : 'text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
+                            `}
+                        >
+                            {toggles[p] ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                            {p}
+                        </button>
+                    ))}
                 </div>
+
                 <div className={`p-1 rounded-lg border shadow-sm flex overflow-x-auto max-w-[600px]
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
                    {['Today', 'Yesterday', '7D', '14D', '30D', 'MTD', '90D', 'YTD', '365D', 'Lifetime', 'Custom'].map(r => (
                      <button key={r} onClick={() => handleTimeRangeClick(r)} className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap 
-                        ${timeRange === r 
-                           ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-blue-600 text-white') 
-                           : 'text-gray-500'}
+                       ${timeRange === r 
+                          ? (theme === 'cute' ? 'bg-pink-400 text-white' : 'bg-blue-600 text-white') 
+                          : 'text-gray-500'}
                      `}>{r}</button>
                    ))}
                 </div>
@@ -689,26 +792,36 @@ export default function Home() {
              <div className="h-[600px] flex flex-col items-center justify-center text-gray-400"><Loader2 className="w-10 h-10 animate-spin mb-4" /><p>Fetching Data...</p></div>
           ) : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+              {/* MAIN METRIC CARDS (BLENDED) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
                 <MetricCard title="Total Spend" value={formatCurrency(totals.spend)} change={totals.spendGrowth} isPositive={true} icon={DollarSign} subValue="Ad Spend" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Total Revenue" value={formatCurrency(totals.revenue)} change={totals.revGrowth} isPositive={totals.revGrowth > 0} icon={CreditCard} subValue="Revenue" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
-                <MetricCard title="Global ROAS" value={`${totals.roas}x`} change={totals.roasGrowth} isPositive={totals.roasGrowth > 0} icon={Target} subValue="ROAS" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
+                <MetricCard title="Global ROAS" value={`${totals.roas}x`} change={totals.roasGrowth} isPositive={totals.roasGrowth > 0} icon={Target} subValue="ROAS (Paid)" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
+              </div>
+
+              {/* NEW: INDIVIDUAL PLATFORM SUMMARY CARDS */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+                  <PlatformSummaryCard title="Facebook" revenue={platformTotals.facebook.revenue} orders={platformTotals.facebook.orders} icon={Facebook} colorClass="bg-blue-500" theme={theme} />
+                  <PlatformSummaryCard title="Google" revenue={platformTotals.google.revenue} orders={platformTotals.google.orders} icon={Search} colorClass="bg-orange-500" theme={theme} />
+                  <PlatformSummaryCard title="Pinterest" revenue={platformTotals.pinterest.revenue} orders={platformTotals.pinterest.orders} icon={Pin} colorClass="bg-red-500" theme={theme} />
+                  <PlatformSummaryCard title="Klaviyo Campaigns" revenue={platformTotals.klaviyoCampaigns.revenue} orders={platformTotals.klaviyoCampaigns.orders} icon={Mail} colorClass="bg-teal-500" theme={theme} />
+                  <PlatformSummaryCard title="Klaviyo Flows" revenue={platformTotals.klaviyoFlows.revenue} orders={platformTotals.klaviyoFlows.orders} icon={Activity} colorClass="bg-green-500" theme={theme} />
               </div>
 
               <div className="grid grid-cols-1 mb-10">
                 <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
                 `}>
-                   <div className="flex justify-between items-center mb-8">
+                   <div className="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
                       <h3 className="font-bold text-lg">Performance Trends</h3>
-                      <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-4 flex-wrap justify-center">
                         <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
                            <button onClick={() => setChartType('bar')} className={`p-1.5 rounded-md ${chartType === 'bar' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><BarChart2 className="w-4 h-4" /></button>
                            <button onClick={() => setChartType('area')} className={`p-1.5 rounded-md ${chartType === 'area' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><TrendingUp className="w-4 h-4" /></button>
                         </div>
-                        <div className="w-px h-6 bg-gray-200 dark:bg-gray-700 mx-2"></div>
-                        <div className="flex gap-2">
+                        <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-2"></div>
+                        <div className="flex gap-2 flex-wrap justify-center">
                           <button onClick={() => setShowRevenue(!showRevenue)} className={`px-3 py-1 text-xs rounded border transition-colors ${showRevenue ? (theme === 'cute' ? 'bg-pink-50 text-pink-700 border-pink-200' : 'bg-blue-50 text-blue-700 border-blue-200') : 'text-gray-500'}`}>Revenue</button>
                           <button onClick={() => setShowSpend(!showSpend)} className={`px-3 py-1 text-xs rounded border transition-colors ${showSpend ? (theme === 'cute' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200') : 'text-gray-500'}`}>Spend</button>
                           <button onClick={() => setShowPurchases(!showPurchases)} className={`px-3 py-1 text-xs rounded border transition-colors ${showPurchases ? (theme === 'cute' ? 'bg-teal-50 text-teal-700 border-teal-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200') : 'text-gray-500'}`}>Purchases</button>
