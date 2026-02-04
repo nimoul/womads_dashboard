@@ -177,25 +177,59 @@ export async function GET(request) {
       try {
         const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json' };
         
-        // 1. Metric Discovery
+        // 1. Metric Discovery (Robust)
         let salesId = null;
         let metricName = "";
 
-        // Fast scan first page for exact match
-        const initialRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Placed Order")', { headers: kHeaders });
-        const initialJson = await initialRes.json();
-        if (initialJson.data?.[0]?.id) {
-            salesId = initialJson.data[0].id;
-        } else {
-             // Fallback: Ordered Product
-             const fallbackRes = await fetch('https://a.klaviyo.com/api/metrics/?filter=equals(name,"Ordered Product")', { headers: kHeaders });
-             const fallbackJson = await fallbackRes.json();
-             if (fallbackJson.data?.[0]?.id) salesId = fallbackJson.data[0].id;
+        // Try exact matches first
+        const candidates = ["Placed Order", "Ordered Product", "Complete Purchase"];
+        for (const name of candidates) {
+             // Encode space properly
+             const res = await fetch(`https://a.klaviyo.com/api/metrics/?filter=equals(name,"${encodeURIComponent(name)}")`, { headers: kHeaders });
+             const json = await res.json();
+             if (json.data?.[0]?.id) {
+                 salesId = json.data[0].id;
+                 metricName = name;
+                 debugLog.klaviyo.logs.push(`Found Exact Match: ${name}`);
+                 break;
+             }
+        }
+
+        // If not found, Deep Scan
+        if (!salesId) {
+            debugLog.klaviyo.logs.push("Starting Deep Scan (20 Pages)...");
+            let nextLink = `https://a.klaviyo.com/api/metrics/`;
+            let pages = 0;
+            const scannedNames = [];
+            
+            while(nextLink && !salesId && pages < 20) {
+                const res = await fetch(nextLink, { headers: kHeaders });
+                const json = await res.json();
+                const metrics = json.data || [];
+                
+                scannedNames.push(...metrics.map(m => m.attributes.name));
+
+                const candidate = metrics.find(m => {
+                    const n = m.attributes.name.toLowerCase();
+                    const isSales = (n.includes('order') || n.includes('purchase') || n.includes('checkout'));
+                    const isBad = n.includes('shipment') || n.includes('update') || n.includes('refund') || n.includes('return') || n.includes('cancel') || n.includes('fail') || n.includes('fulfillment');
+                    return isSales && !isBad;
+                });
+
+                if (candidate) {
+                    salesId = candidate.id;
+                    metricName = candidate.attributes.name;
+                    debugLog.klaviyo.logs.push(`Deep Scan Found: ${metricName}`);
+                }
+                nextLink = json.links?.next;
+                pages++;
+            }
+            if(!salesId) debugLog.klaviyo.logs.push(`Scanned: ${scannedNames.slice(0, 10).join(", ")}...`);
         }
 
         // Get Other Metrics IDs (Opens, Clicks, Sent)
         const getMetricId = async (name) => {
-            const r = await fetch(`https://a.klaviyo.com/api/metrics/?filter=equals(name,"${name}")`, { headers: kHeaders });
+            const r = await fetch(`https://a.klaviyo.com/api/metrics/?filter=equals(name,"${encodeURIComponent(name)}")`, { headers: kHeaders });
             const j = await r.json();
             return j.data?.[0]?.id;
         };
@@ -203,7 +237,7 @@ export async function GET(request) {
         const [opensId, clicksId, sentId] = await Promise.all([
             getMetricId("Opened Email"),
             getMetricId("Clicked Email"),
-            getMetricId("Received Email") // or Sent Email
+            getMetricId("Received Email")
         ]);
 
         if (!salesId) { debugLog.klaviyo.status = "No Sales Metric Found"; return null; }
