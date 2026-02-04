@@ -75,17 +75,11 @@ async function fetchAllKlaviyoItems(url, headers) {
     let allItems = [];
     let nextLink = url;
     let pageCount = 0;
-    while (nextLink && pageCount < 10) {
+    while (nextLink && pageCount < 10) { // Limit pages to prevent timeouts
         try {
             const res = await fetch(nextLink, { headers });
             const json = await res.json();
             if (json.data) allItems = [...allItems, ...json.data];
-            // Include relationships if present
-            if (json.included) {
-                // If we need to merge included data, we would do it here, 
-                // but for now we just return the main data and attach included separately if needed.
-                // For campaign messages, we just need the relationships inside the data objects.
-            }
             nextLink = json.links?.next; 
             pageCount++;
         } catch (e) { break; }
@@ -207,7 +201,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (ROBUST METRIC AGGREGATES MODE) ---
+    // --- KLAVIYO (FIXED ATTRIBUTION LOGIC) ---
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 'Authorization': `Klaviyo-API-Key ${klaviyoKey}`, 'revision': '2024-02-15', 'accept': 'application/json', 'content-type': 'application/json' };
@@ -231,9 +225,8 @@ export async function GET(request) {
             return null; 
         }
         
-        // 2. Prepare Payloads (Metric Aggregates - THE ROBUST WAY)
-        
-        // A. Campaign Stats: Group by "$attributed_message" (This gives Message IDs)
+        // 2. Prepare Payloads (METRIC AGGREGATES)
+        // Campaigns: Group by $attributed_message (Correct!)
         const campaignAggPayload = {
             "data": {
                 "type": "metric-aggregate",
@@ -247,7 +240,7 @@ export async function GET(request) {
             }
         };
 
-        // B. Flow Stats: Group by "$flow" (This gives Flow IDs directly!)
+        // Flows: Group by $attributed_flow (FIXED: Was $flow, which fails for attribution)
         const flowAggPayload = {
             "data": {
                 "type": "metric-aggregate",
@@ -256,7 +249,7 @@ export async function GET(request) {
                     "interval": "day",
                     "measurements": ["count", "sum_value"],
                     "filter": [`greater-or-equal(datetime,${startDate}T00:00:00)`,`less-than(datetime,${endDate}T23:59:59)`],
-                    "by": ["$flow"]
+                    "by": ["$attributed_flow"] 
                 }
             }
         };
@@ -265,7 +258,7 @@ export async function GET(request) {
         debugLog.klaviyo.requests.flow = flowAggPayload;
 
         // 3. Fetch Data
-        // IMPORTANT: For campaigns, we MUST include 'campaign_messages' to map the aggregate data (message_id) back to campaign_id.
+        // IMPORTANT: We MUST fetch campaigns with `include=campaign_messages` to link the data back to the campaign name
         const [allCampaigns, allFlows, campAggRes, flowAggRes] = await Promise.all([
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/campaigns/?filter=equals(messages.channel,\'email\')&include=campaign_messages&fields[campaign]=name,status,send_time,scheduled_at', kHeaders),
              fetchAllKlaviyoItems('https://a.klaviyo.com/api/flows/?fields[flow]=name,status,updated', kHeaders),
@@ -279,12 +272,12 @@ export async function GET(request) {
         debugLog.klaviyo.responses.campaignRaw = campAggJson;
         debugLog.klaviyo.responses.flowRaw = flowAggJson;
 
-        // 4. Process Flow Data (Easiest)
-        // Map Flow ID -> Totals
+        // 4. Process Flow Data
+        // Map Flow ID ($attributed_flow) -> Totals
         const flowStatsMap = {};
         if (flowAggJson.data?.attributes?.data) {
             flowAggJson.data.attributes.data.forEach(group => {
-                const flowId = group.dimensions[0]; // "$flow" ID
+                const flowId = group.dimensions[0]; // This is the $attributed_flow ID
                 const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
                 flowStatsMap[flowId] = { rev: totalRev, count: totalCount };
@@ -308,12 +301,12 @@ export async function GET(request) {
             });
         }
 
-        // 5. Process Campaign Data (Message Mapping)
-        // Map Message ID -> Totals
+        // 5. Process Campaign Data
+        // Map Message ID ($attributed_message) -> Totals
         const messageStatsMap = {};
         if (campAggJson.data?.attributes?.data) {
             campAggJson.data.attributes.data.forEach(group => {
-                const messageId = group.dimensions[0]; // "$attributed_message" ID
+                const messageId = group.dimensions[0];
                 const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
                 messageStatsMap[messageId] = { rev: totalRev, count: totalCount };
@@ -323,12 +316,14 @@ export async function GET(request) {
         const finalCampaigns = [];
         if(allCampaigns) {
             allCampaigns.forEach(c => {
-                if (c.attributes.status?.toLowerCase() === 'sent') {
+                // Relaxed status filter: Accept both 'sent' and 'Sending' or just check existence
+                const status = c.attributes.status?.toLowerCase();
+                if (status === 'sent' || status === 'sending') {
                     let campaignRev = 0;
                     let campaignOrders = 0;
 
-                    // Look for child messages in relationships
-                    // The 'include' parameter puts the actual IDs in c.relationships.campaign_messages.data
+                    // Sum up stats for all messages in this campaign
+                    // The 'include' parameter puts the message IDs in c.relationships.campaign_messages.data
                     if (c.relationships?.campaign_messages?.data) {
                         c.relationships.campaign_messages.data.forEach(msgRef => {
                             const mStats = messageStatsMap[msgRef.id];
@@ -351,15 +346,12 @@ export async function GET(request) {
             });
         }
 
-        // Process Trend (Chart - uses same Campaign aggregate data for simplicity or total?)
-        // Actually, for the main trend chart, we usually want TOTAL store revenue, or attributed?
-        // We reuse the campaign Aggregate result for the daily chart, but wait!
-        // The trend chart needs specific dates.
-        
+        // Process Trend (Overall Chart)
         const dailyTrend = {};
         if (campAggJson.data?.attributes?.dates) {
             const dates = campAggJson.data.attributes.dates;
-            // Sum up Campaign Revenue for the chart
+            
+            // Add Campaign Revenue
             campAggJson.data.attributes.data.forEach(item => {
                  item.measurements.sum_value.forEach((val, idx) => {
                      const dateKey = dates[idx].split('T')[0];
@@ -368,7 +360,8 @@ export async function GET(request) {
                      dailyTrend[dateKey].count += item.measurements.count[idx];
                  });
             });
-            // Add Flow Revenue to the chart
+            
+            // Add Flow Revenue
             if (flowAggJson.data?.attributes?.data) {
                 flowAggJson.data.attributes.data.forEach(item => {
                      item.measurements.sum_value.forEach((val, idx) => {
@@ -381,7 +374,6 @@ export async function GET(request) {
             }
         }
 
-        // Sorting
         finalCampaigns.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
         finalFlows.sort((a,b) => b.purchaseConversionValue - a.purchaseConversionValue);
 
