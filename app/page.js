@@ -1,5 +1,12 @@
 'use client';
 
+// ==========================================
+// 🔧 DEBUG TOGGLE
+// Set to 'true' to show Campaign IDs and the Revenue Inspector Tool
+// Set to 'false' to hide them for a cleaner UI
+const ENABLE_DEBUG_MODE = false;
+// ==========================================
+
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
@@ -95,6 +102,9 @@ const ApiInspector = ({ title, request, response, theme, isError }) => {
 };
 
 const KlaviyoDebugTool = ({ theme, authToken }) => {
+    // Hide component completely if toggle is off
+    if (!ENABLE_DEBUG_MODE) return null;
+
     const [campId, setCampId] = useState('');
     const [loading, setLoading] = useState(false);
     const [traceData, setTraceData] = useState(null);
@@ -287,7 +297,8 @@ const LoginScreen = ({ onLogin }) => {
 
 const DebugPanel = ({ debug }) => {
   const [isOpen, setIsOpen] = useState(false);
-  if (!debug) return null;
+  // Hide if debug mode is off
+  if (!ENABLE_DEBUG_MODE || !debug) return null;
   return (
     <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden">
       <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-4 text-white bg-gray-900 hover:bg-gray-800 transition-colors">
@@ -352,6 +363,14 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
   const formatDate = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '-';
 
+  // FILTER LOGIC:
+  // For Klaviyo (both flows and campaigns), only show items that have revenue OR purchases > 0
+  const filteredData = isKlaviyo 
+     ? data.filter(row => row.purchaseConversionValue > 0 || row.purchases > 0)
+     : data;
+
+  if (filteredData.length === 0) return <div className="p-6 text-gray-400 text-sm">No items with revenue found in this period.</div>;
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left border-collapse min-w-[1000px]">
@@ -360,10 +379,10 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
           `}>
             {/* WIDENED COLUMN for Name */}
-            <th className="py-3 pl-4 font-bold w-[40%]">{isFlow ? 'Flow Name' : (isKlaviyo ? 'Campaign (ID & Name)' : 'Campaign')}</th>
+            <th className="py-3 pl-4 font-bold w-[40%]">{isFlow ? 'Flow Name' : (isKlaviyo ? (ENABLE_DEBUG_MODE ? 'Campaign (ID & Name)' : 'Campaign') : 'Campaign')}</th>
             {isKlaviyo ? (
                 isFlow ? (
-                  // FLOWS HEADERS (FIXED: Added Orders & Revenue)
+                  // FLOWS HEADERS
                   <>
                       <th className="py-3 text-right font-bold">Status</th>
                       <th className="py-3 text-right font-bold">Updated</th>
@@ -371,7 +390,7 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
                       <th className="py-3 text-right pr-4 font-bold">Revenue</th>
                   </>
                 ) : (
-                  // CAMPAIGN HEADERS (FIXED: Added Orders & Revenue)
+                  // CAMPAIGN HEADERS
                   <>
                     <th className="py-3 text-right font-bold">Status</th>
                     <th className="py-3 text-right font-bold">Send Date</th>
@@ -395,13 +414,13 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
           </tr>
         </thead>
         <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
-          {data.map((row) => (
+          {filteredData.map((row) => (
             <tr key={row.id} className={`border-b transition-colors
                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
             `}>
-              {/* UPDATED: Show Campaign ID in front of Name */}
+              {/* Conditional ID Rendering based on Debug Mode */}
               <td className="py-4 pl-4 font-medium break-words">
-                  {isKlaviyo && !isFlow && (
+                  {isKlaviyo && !isFlow && ENABLE_DEBUG_MODE && (
                       <span className="font-mono text-[10px] text-gray-400 mr-2 border border-gray-200 rounded px-1.5 py-0.5 bg-gray-50 select-all">
                           [{row.id}]
                       </span>
