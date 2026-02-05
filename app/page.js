@@ -131,7 +131,6 @@ const ShopifySpecialCard = ({ data, theme, timeLabel }) => {
     );
 };
 
-
 const ShopifyOrdersTable = ({ orders, theme }) => {
     // Controls how many orders are shown in the list
     const [isListExpanded, setIsListExpanded] = useState(false);
@@ -152,8 +151,51 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
         else setOpenRowId(id);
     };
 
+    // --- NEW: DOWNLOAD HANDLER ---
+    const handleDownloadJson = () => {
+        const dataToExport = sortedOrders.map(o => ({
+            Order: o.order_number,
+            Date: o.date,
+            Customer: o.customer,
+            Total: o.total_price,
+            Conversion_Data: {
+                UTM_Source: o.utm_source || 'N/A',
+                UTM_Medium: o.utm_medium || 'N/A',
+                UTM_Campaign: o.utm_campaign || 'N/A',
+                Landing_Page: o.landing_site || 'N/A',
+                Referring_Site: o.referring_site || 'Direct/Unknown',
+                Discount_Codes: o.discount_codes || '',
+                Other_Attributes: o.attributes || []
+            }
+        }));
+
+        const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `shopify_utm_export_${new Date().toISOString().split('T')[0]}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
     return (
         <div>
+            {/* Download Button Area */}
+            <div className="flex justify-end mb-4">
+                <button 
+                    onClick={handleDownloadJson}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all border shadow-sm
+                        ${theme === 'cute' 
+                            ? 'bg-white border-pink-200 text-pink-500 hover:bg-pink-50 hover:text-pink-600' 
+                            : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'}
+                    `}
+                >
+                    <Download className="w-3 h-3" /> Download Raw Data
+                </button>
+            </div>
+
             <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[600px]">
                     <thead>
@@ -243,7 +285,6 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
         </div>
     );
 };
-
 
 const ApiInspector = ({ title, request, response, theme, isError }) => {
   const [isOpen, setIsOpen] = useState(false);
