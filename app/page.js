@@ -612,14 +612,22 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platfo
         textStyle = "text-white";
         labelStyle = "text-gray-300";
     } else if (platform === 'google') {
-       // Google Green (Solid)
-       cardStyle = "bg-[#34A853]";
-       borderStyle = "border-green-600";
-       iconBoxStyle = "bg-white/20";
-       iconColor = "text-white";
-       textStyle = "text-white";
-       labelStyle = "text-green-100";
-   } else {
+        // Google Green (Solid)
+        cardStyle = "bg-[#34A853]";
+        borderStyle = "border-green-600";
+        iconBoxStyle = "bg-white/20";
+        iconColor = "text-white";
+        textStyle = "text-white";
+        labelStyle = "text-green-100";
+    } else if (platform === 'shopify') {
+        // Shopify Green (Solid)
+        cardStyle = "bg-[#95BF47]";
+        borderStyle = "border-green-500";
+        iconBoxStyle = "bg-white/20";
+        iconColor = "text-white";
+        textStyle = "text-white";
+        labelStyle = "text-green-100";
+    } else {
         // Fallback Default
         cardStyle = theme === 'cute' ? 'bg-white' : 'bg-white dark:bg-gray-800';
         borderStyle = theme === 'cute' ? 'border-pink-100' : 'border-gray-100 dark:border-gray-700';
@@ -1199,18 +1207,27 @@ export default function Home() {
                   <PlatformSummaryCard title="Facebook" revenue={platformTotals.facebook.revenue} orders={platformTotals.facebook.orders} icon={Facebook} theme={theme} platform="facebook" />
                   <PlatformSummaryCard title="Google" revenue={platformTotals.google.revenue} orders={platformTotals.google.orders} icon={Search} theme={theme} platform="google" />
                   <PlatformSummaryCard title="Pinterest" revenue={platformTotals.pinterest.revenue} orders={platformTotals.pinterest.orders} icon={Pin} theme={theme} platform="pinterest" />
-                  <PlatformSummaryCard title="Klaviyo Campaigns" revenue={platformTotals.klaviyoCampaigns.revenue} orders={platformTotals.klaviyoCampaigns.orders} icon={Mail} theme={theme} platform="klaviyo" />
-                  <PlatformSummaryCard title="Klaviyo Flows" revenue={platformTotals.klaviyoFlows.revenue} orders={platformTotals.klaviyoFlows.orders} icon={Activity} theme={theme} platform="klaviyo" />
-              </div>
-
-              {/* === NEW: SHOPIFY SPECIAL SUMMARY CARD (BETWEEN CARDS AND GRAPH) === */}
-              {apiData.shopify && (
-                  <ShopifySpecialCard 
-                    data={apiData.shopify.summary} 
+                  
+                  {/* COMBINED KLAVIYO CARD */}
+                  <PlatformSummaryCard 
+                    title="Klaviyo" 
+                    revenue={platformTotals.klaviyoCampaigns.revenue + platformTotals.klaviyoFlows.revenue} 
+                    orders={platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoFlows.orders} 
+                    icon={Mail} 
                     theme={theme} 
-                    timeLabel={getTimeLabel(timeRange)} 
+                    platform="klaviyo" 
                   />
-              )}
+
+                  {/* NEW SHOPIFY CARD */}
+                  <PlatformSummaryCard 
+                    title="Shopify" 
+                    revenue={apiData.shopify?.summary?.revenue || 0} 
+                    orders={apiData.shopify?.summary?.purchases || 0} 
+                    icon={ShoppingBag} 
+                    theme={theme} 
+                    platform="shopify" 
+                  />
+              </div>
 
               <div className="grid grid-cols-1 mb-10">
                 <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
