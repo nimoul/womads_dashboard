@@ -73,7 +73,7 @@ const ShopifySpecialCard = ({ data, theme, timeLabel }) => {
             >
                 <div className="flex items-center gap-3">
                     <div className="p-2 bg-white/20 rounded-xl backdrop-blur-sm">
-                        <ShoppingBag className="w-6 h-6 text-white" />
+                        <ShoppingCart className="w-6 h-6 text-white" />
                     </div>
                     <div>
                         <h3 className="font-bold text-lg leading-tight">Shopify Live Snapshot</h3>
@@ -132,24 +132,17 @@ const ShopifySpecialCard = ({ data, theme, timeLabel }) => {
 };
 
 const ShopifyOrdersTable = ({ orders, theme }) => {
-    const [currentPage, setCurrentPage] = useState(1);
-    const ITEMS_PER_PAGE = 10;
-    const MAX_PAGES = 3;
+    // --- CHANGED: Switched from Pagination to Collapse/Expand ---
+    const [isExpanded, setIsExpanded] = useState(false);
     
     if (!orders || orders.length === 0) return <div className="p-6 text-gray-400 text-sm">No recent orders found.</div>;
 
-    // Sort Latest to Oldest (Usually API returns this way, but we enforce)
+    // Sort Latest to Oldest
     const sortedOrders = [...orders].sort((a, b) => new Date(b.date) - new Date(a.date));
     
-    // Pagination Logic
-    const totalItems = Math.min(sortedOrders.length, ITEMS_PER_PAGE * MAX_PAGES);
-    const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
-    
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-    const currentOrders = sortedOrders.slice(startIndex, startIndex + ITEMS_PER_PAGE);
-
-    const handleNext = () => { if (currentPage < totalPages) setCurrentPage(p => p + 1); };
-    const handlePrev = () => { if (currentPage > 1) setCurrentPage(p => p - 1); };
+    // Determine visible items (3 if collapsed, all if expanded)
+    const visibleOrders = isExpanded ? sortedOrders : sortedOrders.slice(0, 3);
+    const hiddenCount = sortedOrders.length - 3;
 
     return (
         <div>
@@ -166,7 +159,7 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
                         </tr>
                     </thead>
                     <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
-                        {currentOrders.map((order) => (
+                        {visibleOrders.map((order) => (
                             <tr key={order.id} className={`border-b transition-colors
                                 ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
                             `}>
@@ -190,15 +183,23 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
                 </table>
             </div>
             
-            {/* Pagination Controls */}
-            {totalPages > 1 && (
-                <div className="flex justify-between items-center p-4 border-t border-gray-100 dark:border-gray-700">
-                    <span className="text-xs text-gray-400">Showing {startIndex + 1}-{Math.min(startIndex + ITEMS_PER_PAGE, totalItems)} of {totalItems}</span>
-                    <div className="flex gap-2">
-                        <button onClick={handlePrev} disabled={currentPage === 1} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"><ChevronLeft className="w-5 h-5" /></button>
-                        <span className="px-2 py-1 text-xs font-bold bg-gray-100 dark:bg-gray-800 rounded">{currentPage} / {totalPages}</span>
-                        <button onClick={handleNext} disabled={currentPage === totalPages} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"><ChevronRight className="w-5 h-5" /></button>
-                    </div>
+            {/* --- CHANGED: Expansion Button --- */}
+            {sortedOrders.length > 3 && (
+                <div className="p-4 flex justify-center border-t border-gray-100 dark:border-gray-700">
+                    <button 
+                        onClick={() => setIsExpanded(!isExpanded)}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold uppercase tracking-wider transition-all
+                            ${theme === 'cute' 
+                                ? 'bg-pink-50 text-pink-600 hover:bg-pink-100' 
+                                : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'}
+                        `}
+                    >
+                        {isExpanded ? (
+                            <>Show Less <ChevronUp className="w-4 h-4" /></>
+                        ) : (
+                            <>Show {hiddenCount} More Orders <ChevronDown className="w-4 h-4" /></>
+                        )}
+                    </button>
                 </div>
             )}
         </div>
@@ -577,26 +578,77 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
     );
 };
 
-const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, colorClass, theme }) => (
-    <div className={`p-5 rounded-3xl border shadow-sm flex flex-col justify-between
-      ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
-    `}>
-        <div className="flex items-center gap-3 mb-4">
-            <div className={`p-2 rounded-xl ${colorClass} bg-opacity-10`}>
-                <Icon className={`w-4 h-4 ${colorClass.replace('bg-', 'text-')}`} />
+const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platform }) => {
+    // --- CHANGED: Brand Color Logic for each card ---
+    let cardStyle = "";
+    let iconBoxStyle = "";
+    let iconColor = "";
+    let textStyle = "";
+    let labelStyle = "";
+    let borderStyle = "";
+
+    if (platform === 'facebook') {
+        // Facebook Blue (Solid)
+        cardStyle = "bg-[#1877F2]"; 
+        borderStyle = "border-blue-600";
+        iconBoxStyle = "bg-white/20";
+        iconColor = "text-white";
+        textStyle = "text-white";
+        labelStyle = "text-blue-100";
+    } else if (platform === 'pinterest') {
+        // Pinterest Red (Solid)
+        cardStyle = "bg-[#E60023]";
+        borderStyle = "border-red-600";
+        iconBoxStyle = "bg-white/20";
+        iconColor = "text-white";
+        textStyle = "text-white";
+        labelStyle = "text-red-100";
+    } else if (platform === 'klaviyo') {
+        // Klaviyo Gray (Solid)
+        cardStyle = "bg-[#4B5563]"; // Charcoal/Slate
+        borderStyle = "border-gray-600";
+        iconBoxStyle = "bg-white/20";
+        iconColor = "text-white";
+        textStyle = "text-white";
+        labelStyle = "text-gray-300";
+    } else if (platform === 'google') {
+        // Google Multi-Color Gradient Background (Subtle)
+        // Using a gradient to represent the "Multi color" aspect
+        cardStyle = "bg-gradient-to-br from-blue-50 via-red-50 to-yellow-50"; 
+        borderStyle = "border-gray-200";
+        iconBoxStyle = "bg-white border border-gray-100 shadow-sm";
+        iconColor = "text-blue-600"; // Google Blue for icon
+        textStyle = "text-gray-800";
+        labelStyle = "text-gray-500";
+    } else {
+        // Fallback Default
+        cardStyle = theme === 'cute' ? 'bg-white' : 'bg-white dark:bg-gray-800';
+        borderStyle = theme === 'cute' ? 'border-pink-100' : 'border-gray-100 dark:border-gray-700';
+        iconBoxStyle = "bg-gray-100 dark:bg-gray-700";
+        iconColor = "text-gray-600 dark:text-gray-300";
+        textStyle = "text-gray-600 dark:text-gray-300";
+        labelStyle = "text-gray-400";
+    }
+
+    return (
+        <div className={`p-5 rounded-3xl border shadow-sm flex flex-col justify-between ${cardStyle} ${borderStyle}`}>
+            <div className="flex items-center gap-3 mb-4">
+                <div className={`p-2 rounded-xl ${iconBoxStyle}`}>
+                    <Icon className={`w-4 h-4 ${iconColor}`} />
+                </div>
+                <h4 className={`font-bold text-sm ${textStyle}`}>{title}</h4>
             </div>
-            <h4 className="font-bold text-sm text-gray-600 dark:text-gray-300">{title}</h4>
+            <div>
+                 <p className={`text-xs uppercase font-bold tracking-wider mb-1 ${labelStyle}`}>Revenue</p>
+                 <div className={`text-xl font-bold mb-3 ${textStyle}`}>{formatCurrency(revenue)}</div>
+                 <div className={`flex justify-between items-center border-t pt-3 ${platform === 'google' ? 'border-gray-200' : 'border-white/20'}`}>
+                     <span className={`text-xs ${labelStyle}`}>Orders</span>
+                     <span className={`text-sm font-bold font-mono ${textStyle}`}>{orders}</span>
+                 </div>
+            </div>
         </div>
-        <div>
-             <p className="text-xs text-gray-400 uppercase font-bold tracking-wider mb-1">Revenue</p>
-             <div className="text-xl font-bold mb-3">{formatCurrency(revenue)}</div>
-             <div className="flex justify-between items-center border-t pt-3 border-gray-100 dark:border-gray-700">
-                 <span className="text-xs text-gray-400">Orders</span>
-                 <span className="text-sm font-bold font-mono">{orders}</span>
-             </div>
-        </div>
-    </div>
-);
+    );
+};
 
 const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   const [sortConfig, setSortConfig] = useState({ key: '', direction: '' });
@@ -620,19 +672,19 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   const formatDate = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '-';
 
   const renderStatus = (status) => {
-     let color = 'bg-gray-100 text-gray-600';
-     const s = status ? status.toLowerCase() : 'unknown';
-     
-     if (s === 'active' || s === 'enabled' || s === 'live') color = 'bg-emerald-100 text-emerald-700';
-     else if (s === 'paused') color = 'bg-yellow-100 text-yellow-700';
-     else if (s === 'archived') color = 'bg-gray-100 text-gray-400';
-     else if (s === 'sent') color = 'bg-blue-100 text-blue-700';
-     
-     return (
-         <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${color}`}>
-            {status || 'Unknown'}
-         </span>
-     );
+      let color = 'bg-gray-100 text-gray-600';
+      const s = status ? status.toLowerCase() : 'unknown';
+      
+      if (s === 'active' || s === 'enabled' || s === 'live') color = 'bg-emerald-100 text-emerald-700';
+      else if (s === 'paused') color = 'bg-yellow-100 text-yellow-700';
+      else if (s === 'archived') color = 'bg-gray-100 text-gray-400';
+      else if (s === 'sent') color = 'bg-blue-100 text-blue-700';
+      
+      return (
+          <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${color}`}>
+             {status || 'Unknown'}
+          </span>
+      );
   };
 
   const filteredData = useMemo(() => {
@@ -1143,13 +1195,13 @@ export default function Home() {
                 <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
               </div>
 
-              {/* INDIVIDUAL PLATFORM SUMMARY CARDS */}
+              {/* INDIVIDUAL PLATFORM SUMMARY CARDS - WITH BRANDED COLORS */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-                  <PlatformSummaryCard title="Facebook" revenue={platformTotals.facebook.revenue} orders={platformTotals.facebook.orders} icon={Facebook} colorClass="bg-blue-500" theme={theme} />
-                  <PlatformSummaryCard title="Google" revenue={platformTotals.google.revenue} orders={platformTotals.google.orders} icon={Search} colorClass="bg-orange-500" theme={theme} />
-                  <PlatformSummaryCard title="Pinterest" revenue={platformTotals.pinterest.revenue} orders={platformTotals.pinterest.orders} icon={Pin} colorClass="bg-red-500" theme={theme} />
-                  <PlatformSummaryCard title="Klaviyo Campaigns" revenue={platformTotals.klaviyoCampaigns.revenue} orders={platformTotals.klaviyoCampaigns.orders} icon={Mail} colorClass="bg-teal-500" theme={theme} />
-                  <PlatformSummaryCard title="Klaviyo Flows" revenue={platformTotals.klaviyoFlows.revenue} orders={platformTotals.klaviyoFlows.orders} icon={Activity} colorClass="bg-green-500" theme={theme} />
+                  <PlatformSummaryCard title="Facebook" revenue={platformTotals.facebook.revenue} orders={platformTotals.facebook.orders} icon={Facebook} theme={theme} platform="facebook" />
+                  <PlatformSummaryCard title="Google" revenue={platformTotals.google.revenue} orders={platformTotals.google.orders} icon={Search} theme={theme} platform="google" />
+                  <PlatformSummaryCard title="Pinterest" revenue={platformTotals.pinterest.revenue} orders={platformTotals.pinterest.orders} icon={Pin} theme={theme} platform="pinterest" />
+                  <PlatformSummaryCard title="Klaviyo Campaigns" revenue={platformTotals.klaviyoCampaigns.revenue} orders={platformTotals.klaviyoCampaigns.orders} icon={Mail} theme={theme} platform="klaviyo" />
+                  <PlatformSummaryCard title="Klaviyo Flows" revenue={platformTotals.klaviyoFlows.revenue} orders={platformTotals.klaviyoFlows.orders} icon={Activity} theme={theme} platform="klaviyo" />
               </div>
 
               {/* === NEW: SHOPIFY SPECIAL SUMMARY CARD (BETWEEN CARDS AND GRAPH) === */}
