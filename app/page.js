@@ -12,7 +12,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle, PieChart, Pie, Cell
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown, ShoppingBag, MousePointer, ChevronLeft, ChevronRight, User, Eye, Package, AlertCircle, CheckCircle2, HelpCircle, BrainCircuit
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown, ShoppingBag, MousePointer, ChevronLeft, ChevronRight, User, Eye, Package, AlertCircle, CheckCircle2, HelpCircle, BrainCircuit, Leaf
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -53,7 +53,7 @@ const getCompareLabel = (range) => {
   return `vs prev ${range.toLowerCase()}`;
 }
 
-// --- NEW COMPONENT: ATTRIBUTION BRAIN ---
+// --- ATTRIBUTION BRAIN ---
 const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
     // 1. Calculate Reality (Matched Attribution)
     const matchedStats = useMemo(() => {
@@ -75,7 +75,7 @@ const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
                 else if (lower.includes('pinterest')) stats.pinterest++;
                 else if (lower.includes('email') || lower.includes('klaviyo')) stats.klaviyo++;
                 else if (lower.includes('organic') || lower.includes('referral')) stats.organic++;
-                else stats.direct++;
+                else stats.organic++; // Direct falls into Organic bucket for simplicity in visual balance
             });
         }
         return stats;
@@ -86,12 +86,19 @@ const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
         facebook: platformTotals?.facebook?.orders || 0,
         google: platformTotals?.google?.orders || 0,
         pinterest: platformTotals?.pinterest?.orders || 0,
-        klaviyo: (platformTotals?.klaviyoCampaigns?.orders || 0) + (platformTotals?.klaviyoFlows?.orders || 0)
+        klaviyo: (platformTotals?.klaviyoCampaigns?.orders || 0) + (platformTotals?.klaviyoFlows?.orders || 0),
+        organic: 0 // Organic doesn't "claim" orders via API
     };
 
     const getDiscrepancy = (platformKey) => {
         const matched = matchedStats[platformKey];
         const claimed = claims[platformKey];
+        
+        // Special Case for Organic
+        if (platformKey === 'organic') {
+            return { diff: 0, percent: 0, status: 'Bonus' };
+        }
+
         if (claimed === 0) return { diff: 0, label: 'No Data' };
         const diff = claimed - matched;
         return { 
@@ -105,51 +112,56 @@ const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
     const googleDisc = getDiscrepancy('google');
     const pinDisc = getDiscrepancy('pinterest');
     const emailDisc = getDiscrepancy('klaviyo');
+    const organicDisc = getDiscrepancy('organic');
 
-    const PlatformRow = ({ name, icon: Icon, colorClass, bgClass, matched, claimed, discrepancy }) => (
-        <div className={`flex flex-col md:flex-row items-start md:items-center justify-between p-4 rounded-xl mb-3 border ${theme === 'cute' ? 'bg-white border-pink-50' : 'bg-gray-900/50 border-gray-800'}`}>
+    const PlatformRow = ({ name, icon: Icon, colorClass, bgClass, matched, claimed, discrepancy, isOrganic }) => (
+        <div className={`flex flex-col md:flex-row items-start md:items-center justify-between p-3 rounded-xl mb-2 border ${theme === 'cute' ? 'bg-white border-pink-50' : 'bg-gray-900/50 border-gray-800'}`}>
             <div className="flex items-center gap-3 mb-2 md:mb-0 w-full md:w-1/4">
-                <div className={`p-2 rounded-lg ${bgClass}`}>
+                <div className={`p-1.5 rounded-lg ${bgClass}`}>
                     <Icon className={`w-4 h-4 ${colorClass}`} />
                 </div>
                 <div>
-                    <h4 className="font-bold text-sm">{name}</h4>
-                    <span className="text-[10px] text-gray-400 uppercase tracking-wider">Source</span>
+                    <h4 className="font-bold text-xs">{name}</h4>
                 </div>
             </div>
 
             {/* Reality vs Claim Bar */}
             <div className="flex-1 w-full md:px-4 mb-2 md:mb-0">
-                <div className="flex justify-between text-xs mb-1">
-                    <span className="font-semibold text-emerald-500">Matched: {matched}</span>
-                    <span className="text-gray-400">Claimed: {claimed}</span>
+                <div className="flex justify-between text-[10px] mb-1 uppercase tracking-wider font-bold">
+                    <span className="text-emerald-500">Matched: {matched}</span>
+                    <span className="text-gray-400">{isOrganic ? 'Free Traffic' : `Claimed: ${claimed}`}</span>
                 </div>
-                <div className="h-2 w-full bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden relative">
+                <div className="h-1.5 w-full bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden relative">
                     {/* Claimed Base (Gray) */}
-                    <div className="absolute top-0 left-0 h-full bg-gray-300 dark:bg-gray-700 w-full"></div>
+                    {!isOrganic && <div className="absolute top-0 left-0 h-full bg-gray-300 dark:bg-gray-700 w-full"></div>}
                     {/* Matched Reality (Color) */}
                     <div 
                         className={`absolute top-0 left-0 h-full ${bgClass.replace('/10','')} transition-all duration-1000`} 
-                        style={{ width: `${claimed > 0 ? Math.min((matched / claimed) * 100, 100) : 0}%` }}
+                        style={{ width: isOrganic ? '100%' : `${claimed > 0 ? Math.min((matched / claimed) * 100, 100) : 0}%` }}
                     ></div>
                 </div>
             </div>
 
             {/* Verdict */}
             <div className="w-full md:w-1/4 text-right">
-                {claimed > 0 ? (
-                    <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-bold ${
+                {isOrganic ? (
+                     <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold bg-gray-100 text-gray-600 border-gray-200">
+                        <Leaf className="w-3 h-3" />
+                        Organic
+                    </div>
+                ) : claimed > 0 ? (
+                    <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
                         discrepancy.diff > 0 
-                        ? 'bg-amber-50 text-amber-600 border-amber-200' // Over-reporting
+                        ? 'bg-amber-50 text-amber-600 border-amber-200' 
                         : discrepancy.diff < 0 
-                            ? 'bg-blue-50 text-blue-600 border-blue-200' // Under-reporting (Good for us)
-                            : 'bg-emerald-50 text-emerald-600 border-emerald-200' // Accurate
+                            ? 'bg-blue-50 text-blue-600 border-blue-200' 
+                            : 'bg-emerald-50 text-emerald-600 border-emerald-200'
                     }`}>
                         {discrepancy.diff > 0 ? <AlertCircle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
                         {discrepancy.diff > 0 ? `+${discrepancy.percent}% Over` : discrepancy.diff < 0 ? `${discrepancy.percent}% Under` : '100% Match'}
                     </div>
                 ) : (
-                    <span className="text-xs text-gray-400">No Ads Data</span>
+                    <span className="text-[10px] text-gray-400">No Ads Data</span>
                 )}
             </div>
         </div>
@@ -183,11 +195,11 @@ const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
                             <PieChart>
                                 <Pie
                                     data={[
-                                        { name: 'Direct', value: matchedStats.direct, fill: '#94a3b8' },
                                         { name: 'Facebook', value: matchedStats.facebook, fill: '#1877F2' },
                                         { name: 'Google', value: matchedStats.google, fill: '#34A853' },
                                         { name: 'Email', value: matchedStats.klaviyo, fill: '#4B5563' },
-                                        { name: 'Organic', value: matchedStats.organic, fill: '#F59E0B' },
+                                        { name: 'Pinterest', value: matchedStats.pinterest, fill: '#E60023' },
+                                        { name: 'Organic', value: matchedStats.organic, fill: '#94a3b8' },
                                     ]}
                                     cx="50%" cy="50%" innerRadius={50} outerRadius={70} paddingAngle={2} dataKey="value" stroke="none"
                                 />
@@ -196,11 +208,10 @@ const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
                         </ResponsiveContainer>
                     </div>
                     <div className="flex flex-wrap justify-center gap-2 mt-2">
-                        {/* Legend Chips */}
                         <span className="flex items-center gap-1 text-[10px]"><span className="w-2 h-2 rounded-full bg-[#1877F2]"></span> FB</span>
                         <span className="flex items-center gap-1 text-[10px]"><span className="w-2 h-2 rounded-full bg-[#34A853]"></span> Google</span>
                         <span className="flex items-center gap-1 text-[10px]"><span className="w-2 h-2 rounded-full bg-[#4B5563]"></span> Email</span>
-                        <span className="flex items-center gap-1 text-[10px]"><span className="w-2 h-2 rounded-full bg-[#94a3b8]"></span> Direct</span>
+                        <span className="flex items-center gap-1 text-[10px]"><span className="w-2 h-2 rounded-full bg-[#94a3b8]"></span> Organic</span>
                     </div>
                 </div>
 
@@ -242,13 +253,23 @@ const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
                         claimed={claims.pinterest} 
                         discrepancy={pinDisc} 
                     />
+                    <PlatformRow 
+                        name="Organic / Direct" 
+                        icon={Leaf} 
+                        colorClass="text-emerald-600" 
+                        bgClass="bg-emerald-500/10" 
+                        matched={matchedStats.organic} 
+                        claimed={0} 
+                        discrepancy={organicDisc}
+                        isOrganic={true}
+                    />
                 </div>
             </div>
         </div>
     );
 };
 
-// --- UPDATED TABLE ---
+// --- UPDATED ORDERS TABLE (LINEAR ROWS) ---
 const ShopifyOrdersTable = ({ orders, theme }) => {
     const [isListExpanded, setIsListExpanded] = useState(false);
     const [openRowId, setOpenRowId] = useState(null);
@@ -256,8 +277,8 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
     if (!orders || orders.length === 0) return <div className="p-6 text-gray-400 text-sm">No recent orders found.</div>;
 
     const sortedOrders = [...orders].sort((a, b) => new Date(b.date) - new Date(a.date));
-    const visibleOrders = isListExpanded ? sortedOrders : sortedOrders.slice(0, 3);
-    const hiddenCount = sortedOrders.length - 3;
+    const visibleOrders = isListExpanded ? sortedOrders : sortedOrders.slice(0, 5);
+    const hiddenCount = sortedOrders.length - 5;
 
     const toggleRow = (id) => {
         if (openRowId === id) setOpenRowId(null);
@@ -295,51 +316,52 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
         URL.revokeObjectURL(url);
     };
 
-    // --- NEW: Helper to render Attribution Chips ---
-    const renderAttribution = (order) => {
+    // --- LINEAR ATTRIBUTION RENDERER ---
+    const renderAttributionLinear = (order) => {
         const primary = order.attribution_channel;
         const signals = order.all_signals || [];
         
-        let bgColor = 'bg-gray-100 text-gray-600 border-gray-200';
+        let colorClass = 'text-gray-600';
         let Icon = MousePointer;
 
-        if (primary === 'Facebook Ads') { bgColor = 'bg-blue-50 text-blue-700 border-blue-200'; Icon = Facebook; }
-        else if (primary === 'Google Ads') { bgColor = 'bg-orange-50 text-orange-700 border-orange-200'; Icon = Search; }
-        else if (primary === 'Email (Klaviyo)') { bgColor = 'bg-gray-800 text-gray-100 border-gray-700'; Icon = Mail; }
-        else if (primary === 'Pinterest Ads') { bgColor = 'bg-red-50 text-red-700 border-red-200'; Icon = Pin; }
-        else if (primary.includes('Organic')) { bgColor = 'bg-green-50 text-green-700 border-green-200'; Icon = User; }
+        if (primary === 'Facebook Ads') { colorClass = 'text-blue-600'; Icon = Facebook; }
+        else if (primary === 'Google Ads') { colorClass = 'text-orange-600'; Icon = Search; }
+        else if (primary === 'Email (Klaviyo)') { colorClass = 'text-gray-500'; Icon = Mail; }
+        else if (primary === 'Pinterest Ads') { colorClass = 'text-red-600'; Icon = Pin; }
+        else if (primary.includes('Organic') || primary.includes('Referral')) { colorClass = 'text-green-600'; Icon = User; }
 
-        // --- CONFIDENCE LOGIC ---
-        // If 1 signal => 100%
-        // If multiple => Primary 75% / Others split (Visual representation)
         const isMulti = signals.length > 1;
 
         return (
-            <div className="flex flex-col items-start gap-1.5 mt-1">
-                {/* PRIMARY CHIP */}
-                <div className={`flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider ${bgColor}`}>
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap">
+                {/* PRIMARY SIGNAL */}
+                <div className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider ${colorClass}`}>
                     <Icon className="w-3 h-3" />
                     <span>{primary}</span>
-                    <span className="ml-1 opacity-60">| {isMulti ? '75%' : '100%'}</span>
+                    <span className="opacity-60 bg-white/50 px-1 rounded">
+                        {isMulti ? '75%' : '100%'}
+                    </span>
                 </div>
 
-                {/* SECONDARY SIGNALS (If Any) */}
-                {isMulti && (
-                    <div className="flex flex-wrap gap-1">
-                        {signals.filter(s => s !== primary).map((sig, idx) => (
-                            <div key={idx} className="flex items-center gap-1 px-1.5 py-0.5 rounded border bg-gray-50 text-gray-400 border-gray-100 text-[9px] font-medium">
-                                <span>{sig}</span>
-                                <span className="opacity-50">| 25%</span>
-                            </div>
-                        ))}
+                {/* DIVIDER */}
+                {isMulti && <div className="h-3 w-px bg-gray-300 dark:bg-gray-600 mx-1"></div>}
+
+                {/* SECONDARY SIGNALS (Linear) */}
+                {isMulti && signals.filter(s => s !== primary).map((sig, idx) => (
+                    <div key={idx} className="flex items-center gap-1 text-[9px] text-gray-400 font-medium">
+                        <span>{sig}</span>
+                        <span className="opacity-50">25%</span>
                     </div>
-                )}
-                
-                {/* Referrer Context if available and different */}
+                ))}
+
+                {/* REFERRER (If unique) */}
                 {order.referrer_domain && order.referrer_domain !== 'Direct' && !primary.includes('Referral') && (
-                    <div className="text-[9px] text-gray-400 flex items-center gap-1">
-                        <ArrowUpRight className="w-3 h-3" /> via {order.referrer_domain}
-                    </div>
+                    <>
+                        <div className="h-3 w-px bg-gray-300 dark:bg-gray-600 mx-1"></div>
+                        <div className="text-[9px] text-gray-400 flex items-center gap-1">
+                            <ArrowUpRight className="w-2.5 h-2.5" /> {order.referrer_domain}
+                        </div>
+                    </>
                 )}
             </div>
         );
@@ -363,46 +385,54 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
                 </div>
             )}
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
                 <table className="w-full text-left border-collapse min-w-[600px]">
                     <thead>
                         <tr className={`border-b text-xs uppercase tracking-wide
                             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
                         `}>
-                            <th className="py-3 pl-4 font-bold">Order #</th>
-                            <th className="py-3 text-left font-bold">Date</th>
-                            <th className="py-3 text-left font-bold">Attribution Source</th>
-                            <th className="py-3 pr-4 text-right font-bold">Value</th>
+                            <th className="py-2 pl-4 font-bold w-[25%]">Order #</th>
+                            <th className="py-2 text-left font-bold w-[25%]">Date</th>
+                            <th className="py-2 text-left font-bold w-[25%]">Customer</th>
+                            <th className="py-2 pr-4 text-right font-bold w-[25%]">Value</th>
                         </tr>
                     </thead>
                     <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
                         {visibleOrders.map((order) => (
                             <React.Fragment key={order.id}>
+                                {/* MAIN ORDER ROW */}
                                 <tr 
                                     onClick={() => toggleRow(order.id)}
-                                    className={`border-b transition-colors cursor-pointer group
-                                        ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
-                                        ${openRowId === order.id ? (theme === 'cute' ? 'bg-pink-50/50' : 'bg-gray-50 dark:bg-gray-800') : ''}
+                                    className={`cursor-pointer group
+                                        ${theme === 'cute' ? 'hover:bg-pink-50/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800'}
                                     `}
                                 >
-                                    <td className="py-4 pl-4 font-bold font-mono text-emerald-600 align-top">
+                                    <td className="py-3 pl-4 font-bold font-mono text-emerald-600">
                                         <div className="flex items-center gap-2">
                                             {openRowId === order.id ? <ChevronUp className="w-3 h-3 text-gray-400" /> : <ChevronDown className="w-3 h-3 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />}
                                             {order.order_number}
                                         </div>
                                     </td>
-                                    <td className="py-4 text-xs align-top">
+                                    <td className="py-3 text-xs">
                                         <div className="font-semibold">{new Date(order.date).toLocaleDateString()}</div>
-                                        <div className="text-gray-400">{new Date(order.date).toLocaleTimeString()}</div>
+                                        <div className="text-gray-400 scale-90 origin-left">{new Date(order.date).toLocaleTimeString()}</div>
                                     </td>
-                                    <td className="py-4 align-top">
-                                        {/* ATTRIBUTION CHIPS */}
-                                        {renderAttribution(order)}
+                                    <td className="py-3 text-xs font-medium">
+                                        {order.customer}
                                     </td>
-                                    <td className="py-4 pr-4 text-right font-bold tabular-nums align-top">
+                                    <td className="py-3 pr-4 text-right font-bold tabular-nums">
                                         {formatCurrency(order.total_price)}
                                     </td>
                                 </tr>
+
+                                {/* ATTRIBUTION ROW (Visual Footer for Order) */}
+                                <tr className="border-b border-gray-100 dark:border-gray-800">
+                                    <td colSpan={4} className={`px-4 py-1.5 pb-2 ${theme === 'cute' ? 'bg-pink-50/30' : 'bg-gray-50/50 dark:bg-gray-900/50'}`}>
+                                        {renderAttributionLinear(order)}
+                                    </td>
+                                </tr>
+
+                                {/* RAW JSON ROW (Debug) */}
                                 {openRowId === order.id && ENABLE_DEBUG_MODE && (
                                     <tr>
                                         <td colSpan={4} className={`p-4 ${theme === 'cute' ? 'bg-pink-50/20' : 'bg-gray-50/50 dark:bg-gray-900/50'}`}>
@@ -428,7 +458,7 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
                 </table>
             </div>
             
-            {sortedOrders.length > 3 && (
+            {sortedOrders.length > 5 && (
                 <div className="p-4 flex justify-center border-t border-gray-100 dark:border-gray-700">
                     <button 
                         onClick={() => setIsListExpanded(!isListExpanded)}
