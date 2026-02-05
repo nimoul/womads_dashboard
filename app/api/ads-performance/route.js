@@ -563,7 +563,9 @@ export async function GET(request) {
       }
     })(),
 
-    // SHOPIFY (RE-ENGINEERED: TIMEZONE + UTM + PAGINATION)
+    // ==========================================
+    // 🛍️ SHOPIFY WITH WATERFALL ATTRIBUTION
+    // ==========================================
     (async () => {
         if (!shopifyToken || !shopifyDomain) {
             debugLog.shopify.status = 'Skipped (Missing Env Vars)';
@@ -582,7 +584,7 @@ export async function GET(request) {
             const encodedMin = encodeURIComponent(createdMin);
             const encodedMax = encodeURIComponent(createdMax);
 
-            // Added: landing_site, referring_site, note_attributes, discount_codes
+            // Added: landing_site, referring_site to fields for attribution
             let nextUrl = `https://${cleanDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${encodedMin}&created_at_max=${encodedMax}&limit=250&fields=id,name,created_at,total_price,customer,financial_status,test,landing_site,referring_site,note_attributes,discount_codes`;
 
             debugLog.shopify.requestUrl = nextUrl;
@@ -630,10 +632,73 @@ export async function GET(request) {
 
             allOrders.sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
 
+            // --- WATERFALL ATTRIBUTION LOGIC ---
             const mappedOrders = allOrders.map(o => {
-                // PARSE UTMs from landing_site or note_attributes
-                const utms = parseUtms(o.landing_site);
+                const landingUrl = o.landing_site || '';
+                const referrerUrl = o.referring_site || '';
+                const utms = parseUtms(landingUrl);
                 
+                // Track all signals found
+                const signals = [];
+                let primaryChannel = 'Direct/Unknown';
+                let attributionTier = 4; // 1=Strongest, 4=Weakest
+
+                // --- TIER 1: CLICK IDs (Strongest Signal) ---
+                if (landingUrl.includes('fbclid=')) {
+                    signals.push('Facebook Ads');
+                    if (attributionTier > 1) { primaryChannel = 'Facebook Ads'; attributionTier = 1; }
+                }
+                if (landingUrl.includes('gclid=') || landingUrl.includes('gbraid=') || landingUrl.includes('wbraid=')) {
+                    signals.push('Google Ads');
+                    if (attributionTier > 1) { primaryChannel = 'Google Ads'; attributionTier = 1; }
+                }
+                if (landingUrl.includes('_kx=') || (utms.source && utms.source.toLowerCase().includes('klaviyo'))) {
+                    signals.push('Email (Klaviyo)');
+                    if (attributionTier > 1) { primaryChannel = 'Email (Klaviyo)'; attributionTier = 1; }
+                }
+                if (landingUrl.includes('epik=')) { // Pinterest Click ID
+                    signals.push('Pinterest Ads');
+                    if (attributionTier > 1) { primaryChannel = 'Pinterest Ads'; attributionTier = 1; }
+                }
+
+                // --- TIER 2: UTM TAGS (Medium Signal) ---
+                if (attributionTier > 1) {
+                    const medium = (utms.medium || '').toLowerCase();
+                    const source = (utms.source || '').toLowerCase();
+                    
+                    if (medium === 'paid' || medium === 'cpc' || medium === 'product_sync') {
+                        if (source.includes('face') || source.includes('insta') || source.includes('meta')) {
+                            primaryChannel = 'Facebook Ads'; attributionTier = 2;
+                        } else if (source.includes('google')) {
+                            primaryChannel = 'Google Ads'; attributionTier = 2;
+                        } else if (source.includes('pinterest')) {
+                            primaryChannel = 'Pinterest Ads'; attributionTier = 2;
+                        } else {
+                            primaryChannel = 'Other Paid'; attributionTier = 2;
+                        }
+                    }
+                }
+
+                // --- TIER 3: REFERRER (Weak Signal/Organic) ---
+                // Identify if traffic came from social sites without paid IDs
+                const refLower = referrerUrl.toLowerCase();
+                
+                // Helper to classify referrer
+                if (refLower.includes('facebook.com') || refLower.includes('instagram.com') || refLower.includes('l.facebook.com')) {
+                    signals.push('Organic Social (FB/IG)');
+                    if (attributionTier > 2) { primaryChannel = 'Organic Social'; attributionTier = 3; }
+                } else if (refLower.includes('google.com')) {
+                    signals.push('Organic Search (Google)');
+                    if (attributionTier > 2) { primaryChannel = 'Organic Search'; attributionTier = 3; }
+                } else if (refLower.includes('pinterest.com')) {
+                    signals.push('Organic Social (Pinterest)');
+                    if (attributionTier > 2) { primaryChannel = 'Organic Social'; attributionTier = 3; }
+                } else if (refLower.length > 5 && !refLower.includes(cleanDomain)) {
+                    // Capture other referrers that are NOT the store domain itself
+                    signals.push(`Referral: ${new URL(referrerUrl).hostname}`);
+                    if (attributionTier > 2) { primaryChannel = 'Referral'; attributionTier = 3; }
+                }
+
                 return {
                     id: o.id,
                     order_number: o.name,
@@ -642,6 +707,13 @@ export async function GET(request) {
                     customer: o.customer ? `${o.customer.first_name || ''} ${o.customer.last_name || ''}`.trim() : 'Guest',
                     landing_site: o.landing_site,
                     referring_site: o.referring_site,
+                    
+                    // NEW ATTRIBUTION FIELDS
+                    attribution_channel: primaryChannel,
+                    attribution_tier: attributionTier, // 1=ClickID, 2=UTM, 3=Referrer, 4=Direct
+                    all_signals: [...new Set(signals)], // Unique signals found
+                    referrer_domain: referrerUrl ? (new URL(referrerUrl).hostname) : 'Direct',
+                    
                     utm_source: utms.source,
                     utm_medium: utms.medium,
                     utm_campaign: utms.campaign,
