@@ -232,6 +232,7 @@ export async function GET(request) {
         responses: {},
         trace: {} 
     }, 
+    shopify: { status: 'Not Attempted' },
     env: {}, 
     dateRange: {} 
   };
@@ -250,10 +251,12 @@ export async function GET(request) {
   const gManagerId = process.env.GOOGLE_ADS_MANAGER_ID?.toString().replace(/\D/g, ''); 
   const pinToken = process.env.PINTEREST_ACCESS_TOKEN?.trim();
   const pinAdAccountId = process.env.PINTEREST_AD_ACCOUNT_ID?.trim();
+  const shopifyToken = process.env.SHOPIFY_ACCESS_TOKEN?.trim();
+  const shopifyDomain = process.env.SHOPIFY_STORE_DOMAIN?.trim();
   
-  debugLog.env = { fb: !!fbToken, google: !!gDevToken, pinterest: !!pinToken, klaviyo: !!klaviyoKey };
+  debugLog.env = { fb: !!fbToken, google: !!gDevToken, pinterest: !!pinToken, klaviyo: !!klaviyoKey, shopify: !!shopifyToken };
 
-  const [fbData, googleData, pinterestData, klaviyoData] = await Promise.all([
+  const [fbData, googleData, pinterestData, klaviyoData, shopifyData] = await Promise.all([
     // FACEBOOK (SPLIT CALL FIX)
     (async () => {
       if (!fbToken || !fbId) return null;
@@ -338,7 +341,7 @@ export async function GET(request) {
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
-    // --- KLAVIYO (REVENUE-FIRST LOOKUP STRATEGY) ---
+    // KLAVIYO
     (async () => {
       if (!klaviyoKey) return null;
       const kHeaders = { 
@@ -499,26 +502,16 @@ export async function GET(request) {
             }
         });
 
-        // ===============================================
-        // ⚡️ DEDUPLICATION & MERGE FIX (Merged by ID)
-        // ===============================================
+        // 7. DEDUPLICATION
         const mergedMap = {};
         finalCampaignsList.forEach(c => {
             if (!mergedMap[c.id]) {
                 mergedMap[c.id] = c;
             } else {
-                // We have a duplicate ID. Merge them.
                 const existing = mergedMap[c.id];
-                
-                // 1. Combine Stats
                 existing.purchases += c.purchases || 0;
                 existing.purchaseConversionValue += c.purchaseConversionValue || 0;
-                
-                // 2. Pick the better Name/Status (Prefer the one that is NOT "Unmapped")
-                const isExistingUnmapped = existing.name && existing.name.includes('Unmapped Campaign');
-                const isNewUnmapped = c.name && c.name.includes('Unmapped Campaign');
-                
-                if (isExistingUnmapped && !isNewUnmapped) {
+                if (existing.name && existing.name.includes('Unmapped Campaign') && c.name && !c.name.includes('Unmapped Campaign')) {
                     existing.name = c.name;
                     existing.status = c.status;
                     existing.sendDate = c.sendDate;
@@ -526,7 +519,6 @@ export async function GET(request) {
             }
         });
         finalCampaignsList = Object.values(mergedMap);
-        // ===============================================
 
         // 8. PROCESS FLOWS
         const flowStatsMap = {};
@@ -574,12 +566,12 @@ export async function GET(request) {
             });
             if (flowAggJson.data?.attributes?.data) {
                 flowAggJson.data.attributes.data.forEach(item => {
-                       item.measurements.sum_value.forEach((val, idx) => {
+                        item.measurements.sum_value.forEach((val, idx) => {
                            const dateKey = dates[idx].split('T')[0];
                            if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
                            dailyTrend[dateKey].rev += val;
                            dailyTrend[dateKey].count += item.measurements.count[idx];
-                       });
+                        });
                 });
             }
         }
@@ -595,7 +587,71 @@ export async function GET(request) {
         debugLog.klaviyo.logs.push(e.message);
         return { diagnosticData: { error: e.message } }; 
       }
+    })(),
+
+    // SHOPIFY
+    (async () => {
+        if (!shopifyToken || !shopifyDomain) return null;
+        try {
+            // Fetch Orders
+            // Note: Sessions and ATC are not available via REST Admin API (requires Analytics API or Plus), 
+            // so we will return 0 for those but accurate data for Orders.
+            // We fetch up to 3 pages worth (30 items) for the table, but we need total count for the card.
+            // Limiting to 250 for performance to get totals within range.
+            
+            const ordersUrl = `https://${shopifyDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${startDate}T00:00:00&created_at_max=${endDate}T23:59:59&limit=250&fields=id,name,created_at,total_price,customer`;
+            
+            const res = await fetch(ordersUrl, {
+                headers: { 'X-Shopify-Access-Token': shopifyToken, 'Content-Type': 'application/json' }
+            });
+            
+            if (!res.ok) {
+                 debugLog.shopify.status = `Error: ${res.status}`;
+                 return null;
+            }
+            
+            const json = await res.json();
+            const orders = json.orders || [];
+            
+            // Calculate Totals
+            let totalRevenue = 0;
+            let totalPurchases = 0;
+            
+            orders.forEach(order => {
+                const val = parseFloat(order.total_price);
+                if (val > 0) {
+                    totalRevenue += val;
+                    totalPurchases += 1;
+                }
+            });
+
+            // Map for Table (Front-end will paginate)
+            const mappedOrders = orders.map(o => ({
+                id: o.id,
+                order_number: o.name,
+                date: o.created_at,
+                total_price: parseFloat(o.total_price),
+                customer: o.customer ? `${o.customer.first_name || ''} ${o.customer.last_name || ''}`.trim() : 'Guest'
+            }));
+
+            debugLog.shopify.status = 'Success';
+            
+            return {
+                summary: {
+                    sessions: 0, // Not available in REST
+                    purchases: totalPurchases,
+                    revenue: totalRevenue,
+                    atc: 0 // Not available in REST
+                },
+                orders: mappedOrders
+            };
+
+        } catch (e) {
+            debugLog.shopify.status = e.message;
+            return null;
+        }
     })()
+
   ]);
 
   // --- MERGE ---
@@ -606,10 +662,12 @@ export async function GET(request) {
   let klaviyoCampaigns = [];
   let klaviyoFlows = [];
   let klaviyoDiagnostics = {};
+  let shopifySummary = { sessions: 0, purchases: 0, revenue: 0, atc: 0 };
+  let shopifyOrders = [];
   
-  let source = (fbData || googleData || pinterestData || klaviyoData) ? 'real' : 'mock';
+  let source = (fbData || googleData || pinterestData || klaviyoData || shopifyData) ? 'real' : 'mock';
 
-  if (!fbData && !googleData && !pinterestData && !klaviyoData) source = 'error';
+  if (!fbData && !googleData && !pinterestData && !klaviyoData && !shopifyData) source = 'error';
   else {
     const getOrInitDate = (dateStr) => {
         let entry = finalTrend.find(f => f.dateObj === dateStr);
@@ -677,7 +735,7 @@ export async function GET(request) {
                 id: row.campaign.id, name: row.campaign.name, status: row.campaign.status,
                 amountSpent: spend, 
                 ctr: row.metrics.impressions ? ((row.metrics.clicks/row.metrics.impressions)*100).toFixed(2) : 0,
-                addToCarts: 0, // Not easily available without segmentation
+                addToCarts: 0, 
                 costPerAddToCart: 0,
                 purchases: purchases, 
                 costPerResult: purchases > 0 ? (spend / purchases) : 0,
@@ -703,7 +761,7 @@ export async function GET(request) {
             
             return {
                 id: row.CAMPAIGN_ID, name: row.CAMPAIGN_NAME, 
-                status: row.CAMPAIGN_STATUS || 'Active', // Pinterest status mapping
+                status: row.CAMPAIGN_STATUS || 'Active', 
                 amountSpent: spend, 
                 ctr: row.TOTAL_IMPRESSION ? ((row.TOTAL_CLICKTHROUGH/row.TOTAL_IMPRESSION)*100).toFixed(2) : 0,
                 addToCarts: 0, 
@@ -729,6 +787,13 @@ export async function GET(request) {
              entry.conversions += val.count;
         });
     }
+
+    if (shopifyData) {
+        shopifySummary = shopifyData.summary;
+        shopifyOrders = shopifyData.orders;
+        // Note: We do NOT add Shopify data to `finalTrend` or `entry.spend/revenue` 
+        // because the user explicitly requested it be excluded from blended calculations.
+    }
     
     finalTrend.sort((a,b) => new Date(a.dateObj) - new Date(b.dateObj));
     finalTrend = finalTrend.map(item => ({
@@ -752,7 +817,11 @@ export async function GET(request) {
         klaviyoCampaigns, 
         klaviyoFlows,
         klaviyoDiagnostics 
-    }, 
+    },
+    shopify: {
+        summary: shopifySummary,
+        orders: shopifyOrders
+    },
     dateRange: { start: startDate, end: endDate }
   });
 }
