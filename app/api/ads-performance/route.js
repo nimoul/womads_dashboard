@@ -620,20 +620,25 @@ export async function GET(request) {
             
             let totalRevenue = 0;
             let totalPurchases = 0;
+            let filteredOrders = [];
 
             allOrders.forEach(order => {
                 if (order.test) return; 
                 if (order.financial_status === 'voided') return;
-
+                
+                // --- NEW CHECK: Skip orders with $0 total (Exchanges/Returns) ---
                 const val = parseFloat(order.total_price) || 0;
+                if (val === 0) return;
+
                 totalRevenue += val;
                 totalPurchases += 1;
+                filteredOrders.push(order);
             });
 
-            allOrders.sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
+            filteredOrders.sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
 
-            // --- WATERFALL ATTRIBUTION LOGIC ---
-            const mappedOrders = allOrders.map(o => {
+            // --- WATERFALL ATTRIBUTION LOGIC (On Filtered List) ---
+            const mappedOrders = filteredOrders.map(o => {
                 const landingUrl = o.landing_site || '';
                 const referrerUrl = o.referring_site || '';
                 const utms = parseUtms(landingUrl);
@@ -680,7 +685,6 @@ export async function GET(request) {
                 }
 
                 // --- TIER 3: REFERRER (Weak Signal/Organic) ---
-                // Identify if traffic came from social sites without paid IDs
                 const refLower = referrerUrl.toLowerCase();
                 
                 // Helper to classify referrer
