@@ -57,7 +57,7 @@ const getCompareLabel = (range) => {
 
 const ApiInspector = ({ title, request, response, theme, isError }) => {
   const [isOpen, setIsOpen] = useState(false);
-  
+   
   if (!response) return null;
 
   return (
@@ -244,7 +244,7 @@ const LoginScreen = ({ onLogin }) => {
     e.preventDefault();
     setLoading(true);
     setError('');
-    
+     
     try {
       const res = await fetch('/api/login', {
         method: 'POST',
@@ -327,36 +327,71 @@ const DebugPanel = ({ debug }) => {
   );
 };
 
-const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, timeLabel, compareLabel, theme }) => (
-  <div className={`p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border
-    ${theme === 'cute' 
-      ? 'bg-white border-pink-100 shadow-pink-100/50' 
-      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
-    }
-  `}>
-    <div className="flex justify-between items-start mb-2">
-      <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100'}`}>
-        <Icon className="w-5 h-5" />
-      </div>
-      <div className={`flex items-center space-x-1 text-sm font-medium ${isPositive ? (theme === 'cute' ? 'text-teal-500' : 'text-emerald-600') : (theme === 'cute' ? 'text-rose-400' : 'text-rose-500')}`}>
-        <span>{change > 0 ? '+' : ''}{change}%</span>
-        {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
-      </div>
-    </div>
-    <div>
-      <div className="flex flex-col items-start gap-1 mb-1">
-         <div className="flex justify-between w-full items-end">
-            <p className={`text-sm font-medium ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{title}</p>
-            <span className="text-[10px] uppercase font-bold tracking-wider bg-gray-100 dark:bg-gray-700 text-gray-500 px-2 py-0.5 rounded-full">{timeLabel}</span>
-         </div>
-      </div>
-      <h3 className={`text-2xl font-bold my-1 ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{value}</h3>
-      <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>
-        {compareLabel}
-      </p>
-    </div>
-  </div>
-);
+const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, timeLabel, compareLabel, theme }) => {
+    const [isOpen, setIsOpen] = useState(false);
+
+    // Toggle only works on mobile (logic mostly handled by css display, but state needed for conditional rendering of details)
+    const toggleCard = () => {
+        setIsOpen(!isOpen);
+    };
+
+    return (
+        <div 
+            onClick={toggleCard}
+            className={`p-4 md:p-6 rounded-3xl shadow-sm hover:shadow-lg transition-all border cursor-pointer md:cursor-default relative
+                ${theme === 'cute' 
+                  ? 'bg-white border-pink-100 shadow-pink-100/50' 
+                  : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
+                }
+            `}
+        >
+            {/* Top Row: Icon and Change % (Hidden on mobile collapsed) */}
+            <div className="flex justify-between items-start mb-2">
+                <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-gray-100'}`}>
+                    <Icon className="w-5 h-5" />
+                </div>
+                {/* Details Wrapper: Hidden on Mobile unless Open, Always Block on Desktop */}
+                <div className={`${isOpen ? 'block' : 'hidden'} md:block`}>
+                    <div className={`flex items-center space-x-1 text-sm font-medium ${isPositive ? (theme === 'cute' ? 'text-teal-500' : 'text-emerald-600') : (theme === 'cute' ? 'text-rose-400' : 'text-rose-500')}`}>
+                        <span>{change > 0 ? '+' : ''}{change}%</span>
+                        {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                {/* Title and Badge */}
+                <div className="flex flex-col items-start gap-1 mb-1">
+                    <div className="flex flex-col-reverse md:flex-row justify-between w-full md:items-end">
+                        <p className={`text-xs md:text-sm font-medium ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>{title}</p>
+                        
+                         {/* Details Wrapper: Hidden on Mobile unless Open, Always Block on Desktop */}
+                        <div className={`${isOpen ? 'block' : 'hidden'} md:block mb-1 md:mb-0`}>
+                            <span className="text-[10px] uppercase font-bold tracking-wider bg-gray-100 dark:bg-gray-700 text-gray-500 px-2 py-0.5 rounded-full">{timeLabel}</span>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Main Value */}
+                <h3 className={`text-xl md:text-2xl font-bold my-1 ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>{value}</h3>
+                
+                {/* Comparison Label: Hidden on Mobile unless Open */}
+                <div className={`${isOpen ? 'block' : 'hidden'} md:block`}>
+                    <p className={`text-xs mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>
+                        {compareLabel}
+                    </p>
+                </div>
+                
+                 {/* Chevron indicator for mobile to show it expands */}
+                 {!isOpen && (
+                     <div className="absolute top-4 right-4 md:hidden text-gray-300">
+                         <ChevronDown className="w-4 h-4" />
+                     </div>
+                 )}
+            </div>
+        </div>
+    );
+};
 
 const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, colorClass, theme }) => (
     <div className={`p-5 rounded-3xl border shadow-sm flex flex-col justify-between
@@ -572,7 +607,7 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
 const CustomChartTooltip = ({ active, payload, label, theme }) => {
   if (!active || !payload) return null;
   const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
-  
+   
   return (
     <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
       <p className="mb-2 font-semibold text-sm">{label}</p>
@@ -593,9 +628,10 @@ export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
-  
+   
   const [theme, setTheme] = useState('cute');
-  const [timeRange, setTimeRange] = useState('7D');
+  // CHANGED: Default time set to Today
+  const [timeRange, setTimeRange] = useState('Today');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -606,7 +642,7 @@ export default function Home() {
       pinterest: false,
       klaviyo: false
   });
-  
+   
   const [chartType, setChartType] = useState('bar'); 
   const [apiData, setApiData] = useState({ 
       trend: [], 
@@ -615,7 +651,7 @@ export default function Home() {
       dateRange: {} 
   });
   const [loading, setLoading] = useState(false);
-  
+   
   const [showRevenue, setShowRevenue] = useState(true);
   const [showSpend, setShowSpend] = useState(true);
   const [showRoas, setShowRoas] = useState(false);
@@ -689,7 +725,7 @@ export default function Home() {
     if (range === 'Custom') { setShowDatePicker(true); } else { setTimeRange(range); setCustomStart(''); setCustomEnd(''); }
   };
   const handleCustomDateApply = (start, end) => { setCustomStart(start); setCustomEnd(end); setTimeRange('Custom'); setShowDatePicker(false); };
-  
+   
   const togglePlatform = (p) => {
       setToggles(prev => ({ ...prev, [p]: !prev[p] }));
   };
@@ -859,17 +895,20 @@ export default function Home() {
           <div className="flex flex-col xl:flex-row justify-between mb-6 gap-6 items-center">
              <div className="min-w-[200px]">
                 <h2 className="text-3xl font-bold">Overview</h2>
-                <p className={`text-sm mt-1 ${theme === 'cute' ? 'text-gray-400' : 'text-gray-500'}`}>Combined Performance</p>
+                {/* CHANGED: Hide Combined Performance text on mobile */}
+                <p className={`text-sm mt-1 hidden md:block ${theme === 'cute' ? 'text-gray-400' : 'text-gray-500'}`}>Combined Performance</p>
              </div>
-             <div className="flex flex-col md:flex-row gap-4 items-center">
-                <div className={`p-1.5 rounded-xl border shadow-sm flex items-center gap-2
+             {/* CHANGED: Mobile layout wrapper */}
+             <div className="flex flex-col gap-4 w-full xl:w-auto md:flex-row md:items-center">
+                {/* CHANGED: Platform Selector - Grid on mobile, Flex on desktop */}
+                <div className={`p-1.5 rounded-xl border shadow-sm grid grid-cols-2 w-full md:w-auto md:flex items-center gap-2
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
                     {['facebook', 'google', 'pinterest', 'klaviyo'].map(p => (
                         <button 
                             key={p} 
                             onClick={() => togglePlatform(p)}
-                            className={`px-3 py-2 text-xs font-bold uppercase rounded-lg flex items-center gap-2 transition-all
+                            className={`px-3 py-2 text-xs font-bold uppercase rounded-lg flex items-center justify-center md:justify-start gap-2 transition-all
                                 ${toggles[p] 
                                     ? (theme === 'cute' ? 'bg-pink-100 text-pink-700' : 'bg-gray-900 text-white dark:bg-gray-700') 
                                     : 'text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
@@ -881,7 +920,8 @@ export default function Home() {
                     ))}
                 </div>
 
-                <div className={`p-1 rounded-lg border shadow-sm flex overflow-x-auto max-w-[600px]
+                {/* CHANGED: Time Selector - Grid on mobile (3 cols), Flex on desktop */}
+                <div className={`p-1 rounded-lg border shadow-sm grid grid-cols-3 sm:grid-cols-4 md:flex md:overflow-x-auto w-full md:max-w-[600px]
                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
                 `}>
                    {['Today', 'Yesterday', '7D', '14D', '30D', 'MTD', '90D', 'YTD', '365D', 'Lifetime', 'Custom'].map(r => (
@@ -900,7 +940,8 @@ export default function Home() {
           ) : (
             <>
               {/* MAIN METRIC CARDS (BLENDED) */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+              {/* CHANGED: grid-cols-2 on mobile */}
+              <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-8">
                 <MetricCard title="Total Spend" value={formatCurrency(totals.spend)} change={totals.spendGrowth} isPositive={true} icon={DollarSign} subValue="Ad Spend" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Total Revenue" value={formatCurrency(totals.revenue)} change={totals.revGrowth} isPositive={totals.revGrowth > 0} icon={CreditCard} subValue="Revenue" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Global ROAS" value={`${totals.roas}x`} change={totals.roasGrowth} isPositive={totals.roasGrowth > 0} icon={Target} subValue="ROAS (Paid)" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
@@ -967,36 +1008,36 @@ export default function Home() {
 
               {/* GRID: AD PLATFORMS */}
               <div className="grid grid-cols-1 gap-8 mb-8">
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.facebook} theme={theme} />
-                 </div>
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                  </div>
+                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Search className={`w-5 h-5 ${theme === 'cute' ? 'text-orange-500' : 'text-orange-600'}`} /><h3 className="font-bold">Google Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.google} theme={theme} />
-                 </div>
-                 <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                  </div>
+                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Pin className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-red-600'}`} /><h3 className="font-bold">Pinterest Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.pinterest} theme={theme} />
-                 </div>
+                  </div>
               </div>
 
               {/* GRID: KLAVIYO CAMPAIGNS & FLOWS - FULL WIDTH */}
               <div className="flex flex-col gap-8 mb-8 mt-8">
-                 {/* 1. Campaigns Table (Full Width) */}
-                 <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                  {/* 1. Campaigns Table (Full Width) */}
+                  <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Mail className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Campaigns</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoCampaigns} theme={theme} isKlaviyo={true} />
                     
                     {/* NEW KLAVIYO DEBUGGER SECTION */}
                     <KlaviyoDebugTool theme={theme} authToken={authToken} />
-                 </div>
+                  </div>
 
-                 {/* 2. Flows Table (Full Width, Stacked Below) */}
-                 <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                  {/* 2. Flows Table (Full Width, Stacked Below) */}
+                  <div className={`p-6 rounded-3xl border shadow-sm w-full ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Activity className={`w-5 h-5 ${theme === 'cute' ? 'text-teal-500' : 'text-teal-600'}`} /><h3 className="font-bold">Klaviyo Flows</h3></div>
                     <CampaignTable data={apiData.campaigns.klaviyoFlows} theme={theme} isKlaviyo={true} isFlow={true} />
-                 </div>
+                  </div>
               </div>
 
               <DebugPanel debug={apiData.debug} />
