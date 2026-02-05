@@ -464,7 +464,14 @@ export async function GET(request) {
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
 
                 if (totalRev > 0 || totalCount > 0) {
-                    const parentId = messageToCampaignIdMap[messageId];
+                    let parentId = messageToCampaignIdMap[messageId];
+                    
+                    // --- THE FIX: Merge Check ---
+                    // If lookup failed, but we happen to have this ID in campaignMap anyway (matching ID case), use it.
+                    if (!parentId && campaignMap[messageId]) {
+                        parentId = messageId;
+                    }
+
                     if (parentId && campaignMap[parentId]) {
                         campaignMap[parentId].purchases += totalCount;
                         campaignMap[parentId].purchaseConversionValue += totalRev;
