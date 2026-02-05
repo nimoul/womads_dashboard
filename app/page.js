@@ -612,15 +612,14 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platfo
         textStyle = "text-white";
         labelStyle = "text-gray-300";
     } else if (platform === 'google') {
-        // Google Multi-Color Gradient Background (Subtle)
-        // Using a gradient to represent the "Multi color" aspect
-        cardStyle = "bg-gradient-to-br from-blue-50 via-red-50 to-yellow-50"; 
-        borderStyle = "border-gray-200";
-        iconBoxStyle = "bg-white border border-gray-100 shadow-sm";
-        iconColor = "text-blue-600"; // Google Blue for icon
-        textStyle = "text-gray-800";
-        labelStyle = "text-gray-500";
-    } else {
+       // Google Green (Solid)
+       cardStyle = "bg-[#34A853]";
+       borderStyle = "border-green-600";
+       iconBoxStyle = "bg-white/20";
+       iconColor = "text-white";
+       textStyle = "text-white";
+       labelStyle = "text-green-100";
+   } else {
         // Fallback Default
         cardStyle = theme === 'cute' ? 'bg-white' : 'bg-white dark:bg-gray-800';
         borderStyle = theme === 'cute' ? 'border-pink-100' : 'border-gray-100 dark:border-gray-700';
