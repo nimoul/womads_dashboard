@@ -589,58 +589,73 @@ export async function GET(request) {
       }
     })(),
 
-    // SHOPIFY (UPDATED WITH FIX & DEBUGGING)
+    
+    // SHOPIFY (FIXED: PAGINATION + DEFINED VARIABLE)
     (async () => {
         if (!shopifyToken || !shopifyDomain) {
             debugLog.shopify.status = 'Skipped (Missing Env Vars)';
             return null;
         }
-        
+
         try {
-            // 1. SANITIZE DOMAIN (The likely fix)
-            // Removes 'https://' and trailing '/' to ensure clean URL construction
             const cleanDomain = shopifyDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
             
-            // 2. CONSTRUCT URL
-            const ordersUrl = `https://${cleanDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${startDate}T00:00:00&created_at_max=${endDate}T23:59:59&limit=250&fields=id,name,created_at,total_price,customer`;
+            // 1. Initialize the master list
+            let allOrders = []; 
             
-            // 3. LOG REQUEST FOR DEBUGGING
-            debugLog.shopify.requestUrl = ordersUrl; 
-            
-            const res = await fetch(ordersUrl, {
-                headers: { 
-                    'X-Shopify-Access-Token': shopifyToken, 
-                    'Content-Type': 'application/json' 
-                }
-            });
-            
-            // 4. CAPTURE RESPONSE STATUS
-            debugLog.shopify.httpStatus = res.status;
+            // 2. Initial URL
+            let nextUrl = `https://${cleanDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${startDate}T00:00:00&created_at_max=${endDate}T23:59:59&limit=250&fields=id,name,created_at,total_price,customer,financial_status,test`;
 
-            if (!res.ok) {
-                 const errorText = await res.text();
-                 debugLog.shopify.status = `Error: ${res.status}`;
-                 debugLog.shopify.responseBody = errorText; 
-                 return null;
+            debugLog.shopify.requestUrl = nextUrl;
+
+            // 3. PAGINATION LOOP (Fetches all pages)
+            while (nextUrl) {
+                const res = await fetch(nextUrl, {
+                    headers: {
+                        'X-Shopify-Access-Token': shopifyToken,
+                        'Content-Type': 'application/json'
+                    }
+                });
+
+                debugLog.shopify.httpStatus = res.status;
+
+                if (!res.ok) {
+                    const errorText = await res.text();
+                    debugLog.shopify.status = `Error: ${res.status}`;
+                    debugLog.shopify.responseBody = errorText;
+                    if (allOrders.length === 0) return null;
+                    break;
+                }
+
+                const json = await res.json();
+                const pageOrders = json.orders || [];
+                
+                // Add this page's orders to the master list
+                allOrders.push(...pageOrders);
+
+                // Get next page link
+                const linkHeader = res.headers.get('Link');
+                nextUrl = null; 
+                
+                if (linkHeader && linkHeader.includes('rel="next"')) {
+                    const match = linkHeader.match(/<([^>]+)>;\s*rel="next"/);
+                    if (match) nextUrl = match[1];
+                }
             }
-            
-            const json = await res.json();
-            const orders = json.orders || [];
-            
-            // Calculate Totals
+
+            // 4. Calculate Totals (Using the correct 'allOrders' variable)
             let totalRevenue = 0;
             let totalPurchases = 0;
 
             allOrders.forEach(order => {
-                // LIFTED ALL FILTERS: Counts everything (test, voided, $0)
+                // Counts everything (test, voided, $0)
                 const val = parseFloat(order.total_price) || 0;
-                
                 totalRevenue += val;
                 totalPurchases += 1;
             });
 
-            // Map for Table
-            const mappedOrders = orders.map(o => ({
+            // 5. Map for Table
+            const mappedOrders = allOrders.map(o => ({
                 id: o.id,
                 order_number: o.name,
                 date: o.created_at,
@@ -668,7 +683,7 @@ export async function GET(request) {
             return null;
         }
     })()
-
+    
   ]);
 
   // --- MERGE ---
