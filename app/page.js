@@ -2,17 +2,17 @@
 
 // ==========================================
 // 🔧 DEBUG TOGGLE
-// Set to 'true' to show Campaign IDs and the Revenue Inspector Tool
+// Set to 'true' to show JSON download, Campaign IDs and Inspector
 // Set to 'false' to hide them for a cleaner UI
 const ENABLE_DEBUG_MODE = true;
 // ==========================================
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle, PieChart, Pie, Cell
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown, ShoppingBag, MousePointer, ChevronLeft, ChevronRight, User, Eye, Package
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown, ShoppingBag, MousePointer, ChevronLeft, ChevronRight, User, Eye, Package, AlertCircle, CheckCircle2, HelpCircle, BrainCircuit
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -53,96 +53,209 @@ const getCompareLabel = (range) => {
   return `vs prev ${range.toLowerCase()}`;
 }
 
-// --- COMPONENTS ---
+// --- NEW COMPONENT: ATTRIBUTION BRAIN ---
+const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
+    // 1. Calculate Reality (Matched Attribution)
+    const matchedStats = useMemo(() => {
+        const stats = {
+            facebook: 0,
+            google: 0,
+            pinterest: 0,
+            klaviyo: 0,
+            organic: 0,
+            direct: 0
+        };
 
-const ShopifySpecialCard = ({ data, theme, timeLabel }) => {
-    const [isOpen, setIsOpen] = useState(false); // Collapsed by default on mobile
-    
-    if (!data) return null;
+        if (shopifyOrders) {
+            shopifyOrders.forEach(o => {
+                const channel = o.attribution_channel || 'Direct';
+                const lower = channel.toLowerCase();
+                if (lower.includes('facebook')) stats.facebook++;
+                else if (lower.includes('google')) stats.google++;
+                else if (lower.includes('pinterest')) stats.pinterest++;
+                else if (lower.includes('email') || lower.includes('klaviyo')) stats.klaviyo++;
+                else if (lower.includes('organic') || lower.includes('referral')) stats.organic++;
+                else stats.direct++;
+            });
+        }
+        return stats;
+    }, [shopifyOrders]);
 
-    return (
-        <div className={`w-full rounded-3xl shadow-lg border overflow-hidden mb-8 transition-all
-            ${theme === 'cute' ? 'border-pink-200' : 'border-gray-700'}
-        `}>
-            {/* Header / Clickable Area for Mobile */}
-            <div 
-                onClick={() => setIsOpen(!isOpen)}
-                className={`p-6 cursor-pointer md:cursor-default flex justify-between items-center
-                    bg-gradient-to-r from-[#2E1065] to-[#4C1D95] text-white
-                `}
-            >
-                <div className="flex items-center gap-3">
-                    <div className="p-2 bg-white/20 rounded-xl backdrop-blur-sm">
-                        <ShoppingCart className="w-6 h-6 text-white" />
-                    </div>
-                    <div>
-                        <h3 className="font-bold text-lg leading-tight">Shopify Live Snapshot</h3>
-                        <p className="text-xs text-purple-200 font-mono mt-1 opacity-80 uppercase tracking-widest">{timeLabel}</p>
-                    </div>
+    // 2. Platform Claims
+    const claims = {
+        facebook: platformTotals?.facebook?.orders || 0,
+        google: platformTotals?.google?.orders || 0,
+        pinterest: platformTotals?.pinterest?.orders || 0,
+        klaviyo: (platformTotals?.klaviyoCampaigns?.orders || 0) + (platformTotals?.klaviyoFlows?.orders || 0)
+    };
+
+    const getDiscrepancy = (platformKey) => {
+        const matched = matchedStats[platformKey];
+        const claimed = claims[platformKey];
+        if (claimed === 0) return { diff: 0, label: 'No Data' };
+        const diff = claimed - matched;
+        return { 
+            diff, 
+            percent: Math.round((diff / claimed) * 100),
+            status: diff > 0 ? 'Over-reporting' : 'Under-reporting'
+        };
+    };
+
+    const fbDisc = getDiscrepancy('facebook');
+    const googleDisc = getDiscrepancy('google');
+    const pinDisc = getDiscrepancy('pinterest');
+    const emailDisc = getDiscrepancy('klaviyo');
+
+    const PlatformRow = ({ name, icon: Icon, colorClass, bgClass, matched, claimed, discrepancy }) => (
+        <div className={`flex flex-col md:flex-row items-start md:items-center justify-between p-4 rounded-xl mb-3 border ${theme === 'cute' ? 'bg-white border-pink-50' : 'bg-gray-900/50 border-gray-800'}`}>
+            <div className="flex items-center gap-3 mb-2 md:mb-0 w-full md:w-1/4">
+                <div className={`p-2 rounded-lg ${bgClass}`}>
+                    <Icon className={`w-4 h-4 ${colorClass}`} />
                 </div>
-                {/* Mobile Chevron */}
-                <div className="md:hidden">
-                    {isOpen ? <ChevronUp className="w-6 h-6 text-purple-200" /> : <ChevronDown className="w-6 h-6 text-purple-200" />}
+                <div>
+                    <h4 className="font-bold text-sm">{name}</h4>
+                    <span className="text-[10px] text-gray-400 uppercase tracking-wider">Source</span>
                 </div>
             </div>
 
-            {/* Content Area - Hidden on mobile unless open, always visible on Desktop */}
-            <div className={`${isOpen ? 'block' : 'hidden'} md:block bg-[#1e1b4b] text-white p-6 md:p-8`}>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-8 divide-y md:divide-y-0 md:divide-x divide-purple-800/50">
-                    
-                    {/* 1. SESSIONS */}
-                    <div className="flex flex-col items-center justify-center text-center pb-6 md:pb-0">
-                        <div className="flex items-center gap-2 mb-2 text-purple-300 text-sm font-bold uppercase tracking-wider">
-                            <Eye className="w-4 h-4" /> Total Sessions
-                        </div>
-                        <div className="text-4xl font-bold text-white mb-1 tracking-tight">
-                            {formatNumber(data.sessions)}
-                        </div>
-                        <div className="text-xs text-purple-400">Store Traffic</div>
-                    </div>
+            {/* Reality vs Claim Bar */}
+            <div className="flex-1 w-full md:px-4 mb-2 md:mb-0">
+                <div className="flex justify-between text-xs mb-1">
+                    <span className="font-semibold text-emerald-500">Matched: {matched}</span>
+                    <span className="text-gray-400">Claimed: {claimed}</span>
+                </div>
+                <div className="h-2 w-full bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden relative">
+                    {/* Claimed Base (Gray) */}
+                    <div className="absolute top-0 left-0 h-full bg-gray-300 dark:bg-gray-700 w-full"></div>
+                    {/* Matched Reality (Color) */}
+                    <div 
+                        className={`absolute top-0 left-0 h-full ${bgClass.replace('/10','')} transition-all duration-1000`} 
+                        style={{ width: `${claimed > 0 ? Math.min((matched / claimed) * 100, 100) : 0}%` }}
+                    ></div>
+                </div>
+            </div>
 
-                    {/* 2. PURCHASES (Highlighted) */}
-                    <div className="flex flex-col items-center justify-center text-center py-6 md:py-0">
-                        <div className="flex items-center gap-2 mb-2 text-emerald-400 text-sm font-bold uppercase tracking-wider">
-                            <Package className="w-4 h-4" /> Total Purchases
-                        </div>
-                        <div className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-b from-white to-gray-400 mb-1 tracking-tight">
-                            {formatNumber(data.purchases)}
-                        </div>
-                        <div className="text-sm font-mono text-emerald-400 font-bold bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
-                            {formatCurrency(data.revenue)} Revenue
-                        </div>
+            {/* Verdict */}
+            <div className="w-full md:w-1/4 text-right">
+                {claimed > 0 ? (
+                    <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-bold ${
+                        discrepancy.diff > 0 
+                        ? 'bg-amber-50 text-amber-600 border-amber-200' // Over-reporting
+                        : discrepancy.diff < 0 
+                            ? 'bg-blue-50 text-blue-600 border-blue-200' // Under-reporting (Good for us)
+                            : 'bg-emerald-50 text-emerald-600 border-emerald-200' // Accurate
+                    }`}>
+                        {discrepancy.diff > 0 ? <AlertCircle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                        {discrepancy.diff > 0 ? `+${discrepancy.percent}% Over` : discrepancy.diff < 0 ? `${discrepancy.percent}% Under` : '100% Match'}
                     </div>
+                ) : (
+                    <span className="text-xs text-gray-400">No Ads Data</span>
+                )}
+            </div>
+        </div>
+    );
 
-                    {/* 3. ADD TO CARTS */}
-                    <div className="flex flex-col items-center justify-center text-center pt-6 md:pt-0">
-                        <div className="flex items-center gap-2 mb-2 text-pink-300 text-sm font-bold uppercase tracking-wider">
-                            <ShoppingCart className="w-4 h-4" /> Add To Carts
-                        </div>
-                        <div className="text-4xl font-bold text-white mb-1 tracking-tight">
-                            {formatNumber(data.atc)}
-                        </div>
-                        <div className="text-xs text-purple-400">High Intent Actions</div>
+    return (
+        <div className={`w-full p-6 rounded-3xl border shadow-lg mb-8 relative overflow-hidden
+            ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-black border-gray-800 text-white'}
+        `}>
+            {/* Header */}
+            <div className="relative z-10 flex items-center gap-3 mb-6">
+                <div className={`p-3 rounded-2xl ${theme === 'cute' ? 'bg-pink-100 text-pink-600' : 'bg-purple-900/30 text-purple-400'}`}>
+                    <BrainCircuit className="w-6 h-6" />
+                </div>
+                <div>
+                    <h2 className="text-xl font-bold">Attribution Reality Check</h2>
+                    <p className={`text-sm ${theme === 'cute' ? 'text-gray-500' : 'text-gray-400'}`}>Comparing verified Shopify orders against Ad Platform claims.</p>
+                </div>
+            </div>
+
+            {/* Main Content Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 relative z-10">
+                {/* Left: The Reality Pie */}
+                <div className="col-span-1 flex flex-col items-center justify-center p-6 bg-gray-50 dark:bg-gray-900/50 rounded-2xl border border-gray-100 dark:border-gray-800">
+                    <div className="text-center mb-4">
+                        <div className="text-3xl font-black">{shopifyOrders?.length || 0}</div>
+                        <div className="text-xs font-bold uppercase tracking-widest text-gray-400">Total Verified Orders</div>
                     </div>
+                    <div className="w-full h-[180px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                                <Pie
+                                    data={[
+                                        { name: 'Direct', value: matchedStats.direct, fill: '#94a3b8' },
+                                        { name: 'Facebook', value: matchedStats.facebook, fill: '#1877F2' },
+                                        { name: 'Google', value: matchedStats.google, fill: '#34A853' },
+                                        { name: 'Email', value: matchedStats.klaviyo, fill: '#4B5563' },
+                                        { name: 'Organic', value: matchedStats.organic, fill: '#F59E0B' },
+                                    ]}
+                                    cx="50%" cy="50%" innerRadius={50} outerRadius={70} paddingAngle={2} dataKey="value" stroke="none"
+                                />
+                                <Tooltip />
+                            </PieChart>
+                        </ResponsiveContainer>
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-2 mt-2">
+                        {/* Legend Chips */}
+                        <span className="flex items-center gap-1 text-[10px]"><span className="w-2 h-2 rounded-full bg-[#1877F2]"></span> FB</span>
+                        <span className="flex items-center gap-1 text-[10px]"><span className="w-2 h-2 rounded-full bg-[#34A853]"></span> Google</span>
+                        <span className="flex items-center gap-1 text-[10px]"><span className="w-2 h-2 rounded-full bg-[#4B5563]"></span> Email</span>
+                        <span className="flex items-center gap-1 text-[10px]"><span className="w-2 h-2 rounded-full bg-[#94a3b8]"></span> Direct</span>
+                    </div>
+                </div>
 
+                {/* Right: The Breakdown List */}
+                <div className="col-span-1 lg:col-span-2">
+                    <PlatformRow 
+                        name="Facebook Ads" 
+                        icon={Facebook} 
+                        colorClass="text-blue-500" 
+                        bgClass="bg-blue-500/10" 
+                        matched={matchedStats.facebook} 
+                        claimed={claims.facebook} 
+                        discrepancy={fbDisc} 
+                    />
+                    <PlatformRow 
+                        name="Google Ads" 
+                        icon={Search} 
+                        colorClass="text-green-500" 
+                        bgClass="bg-green-500/10" 
+                        matched={matchedStats.google} 
+                        claimed={claims.google} 
+                        discrepancy={googleDisc} 
+                    />
+                    <PlatformRow 
+                        name="Klaviyo Email" 
+                        icon={Mail} 
+                        colorClass="text-gray-500" 
+                        bgClass="bg-gray-500/10" 
+                        matched={matchedStats.klaviyo} 
+                        claimed={claims.klaviyo} 
+                        discrepancy={emailDisc} 
+                    />
+                    <PlatformRow 
+                        name="Pinterest" 
+                        icon={Pin} 
+                        colorClass="text-red-500" 
+                        bgClass="bg-red-500/10" 
+                        matched={matchedStats.pinterest} 
+                        claimed={claims.pinterest} 
+                        discrepancy={pinDisc} 
+                    />
                 </div>
             </div>
         </div>
     );
 };
 
+// --- UPDATED TABLE ---
 const ShopifyOrdersTable = ({ orders, theme }) => {
-    // Controls how many orders are shown in the list
     const [isListExpanded, setIsListExpanded] = useState(false);
-    // Controls which specific order row is currently open to show JSON
     const [openRowId, setOpenRowId] = useState(null);
     
     if (!orders || orders.length === 0) return <div className="p-6 text-gray-400 text-sm">No recent orders found.</div>;
 
-    // Sort Latest to Oldest
     const sortedOrders = [...orders].sort((a, b) => new Date(b.date) - new Date(a.date));
-    
-    // Determine visible items (3 if collapsed, all if expanded)
     const visibleOrders = isListExpanded ? sortedOrders : sortedOrders.slice(0, 3);
     const hiddenCount = sortedOrders.length - 3;
 
@@ -151,21 +264,23 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
         else setOpenRowId(id);
     };
 
-    // --- NEW: DOWNLOAD HANDLER ---
     const handleDownloadJson = () => {
         const dataToExport = sortedOrders.map(o => ({
             Order: o.order_number,
             Date: o.date,
             Customer: o.customer,
             Total: o.total_price,
+            Attribution: {
+                Channel: o.attribution_channel,
+                Signals: o.all_signals,
+                Referrer: o.referrer_domain
+            },
             Conversion_Data: {
                 UTM_Source: o.utm_source || 'N/A',
                 UTM_Medium: o.utm_medium || 'N/A',
                 UTM_Campaign: o.utm_campaign || 'N/A',
                 Landing_Page: o.landing_site || 'N/A',
-                Referring_Site: o.referring_site || 'Direct/Unknown',
-                Discount_Codes: o.discount_codes || '',
-                Other_Attributes: o.attributes || []
+                Referring_Site: o.referring_site || 'Direct/Unknown'
             }
         }));
 
@@ -173,28 +288,80 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `shopify_utm_export_${new Date().toISOString().split('T')[0]}.json`;
+        a.download = `shopify_attribution_export_${new Date().toISOString().split('T')[0]}.json`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
     };
 
+    // --- NEW: Helper to render Attribution Chips ---
+    const renderAttribution = (order) => {
+        const primary = order.attribution_channel;
+        const signals = order.all_signals || [];
+        
+        let bgColor = 'bg-gray-100 text-gray-600 border-gray-200';
+        let Icon = MousePointer;
+
+        if (primary === 'Facebook Ads') { bgColor = 'bg-blue-50 text-blue-700 border-blue-200'; Icon = Facebook; }
+        else if (primary === 'Google Ads') { bgColor = 'bg-orange-50 text-orange-700 border-orange-200'; Icon = Search; }
+        else if (primary === 'Email (Klaviyo)') { bgColor = 'bg-gray-800 text-gray-100 border-gray-700'; Icon = Mail; }
+        else if (primary === 'Pinterest Ads') { bgColor = 'bg-red-50 text-red-700 border-red-200'; Icon = Pin; }
+        else if (primary.includes('Organic')) { bgColor = 'bg-green-50 text-green-700 border-green-200'; Icon = User; }
+
+        // --- CONFIDENCE LOGIC ---
+        // If 1 signal => 100%
+        // If multiple => Primary 75% / Others split (Visual representation)
+        const isMulti = signals.length > 1;
+
+        return (
+            <div className="flex flex-col items-start gap-1.5 mt-1">
+                {/* PRIMARY CHIP */}
+                <div className={`flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider ${bgColor}`}>
+                    <Icon className="w-3 h-3" />
+                    <span>{primary}</span>
+                    <span className="ml-1 opacity-60">| {isMulti ? '75%' : '100%'}</span>
+                </div>
+
+                {/* SECONDARY SIGNALS (If Any) */}
+                {isMulti && (
+                    <div className="flex flex-wrap gap-1">
+                        {signals.filter(s => s !== primary).map((sig, idx) => (
+                            <div key={idx} className="flex items-center gap-1 px-1.5 py-0.5 rounded border bg-gray-50 text-gray-400 border-gray-100 text-[9px] font-medium">
+                                <span>{sig}</span>
+                                <span className="opacity-50">| 25%</span>
+                            </div>
+                        ))}
+                    </div>
+                )}
+                
+                {/* Referrer Context if available and different */}
+                {order.referrer_domain && order.referrer_domain !== 'Direct' && !primary.includes('Referral') && (
+                    <div className="text-[9px] text-gray-400 flex items-center gap-1">
+                        <ArrowUpRight className="w-3 h-3" /> via {order.referrer_domain}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
     return (
         <div>
-            {/* Download Button Area */}
-            <div className="flex justify-end mb-4">
-                <button 
-                    onClick={handleDownloadJson}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all border shadow-sm
-                        ${theme === 'cute' 
-                            ? 'bg-white border-pink-200 text-pink-500 hover:bg-pink-50 hover:text-pink-600' 
-                            : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'}
-                    `}
-                >
-                    <Download className="w-3 h-3" /> Download Raw Data
-                </button>
-            </div>
+            {/* Download Button Area - Only if DEBUG is ON */}
+            {ENABLE_DEBUG_MODE && (
+                <div className="flex justify-end mb-4">
+                    <button 
+                        onClick={handleDownloadJson}
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all border shadow-sm
+                            ${theme === 'cute' 
+                                ? 'bg-white border-pink-200 text-pink-500 hover:bg-pink-50 hover:text-pink-600' 
+                                : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'}
+                        `}
+                    >
+                        <Download className="w-3 h-3" /> Download Raw Data
+                    </button>
+                </div>
+            )}
 
             <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[600px]">
@@ -203,8 +370,8 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
                             ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
                         `}>
                             <th className="py-3 pl-4 font-bold">Order #</th>
-                            <th className="py-3 text-left font-bold">Date & Time</th>
-                            <th className="py-3 text-left font-bold">Customer</th>
+                            <th className="py-3 text-left font-bold">Date</th>
+                            <th className="py-3 text-left font-bold">Attribution Source</th>
                             <th className="py-3 pr-4 text-right font-bold">Value</th>
                         </tr>
                     </thead>
@@ -218,40 +385,37 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
                                         ${openRowId === order.id ? (theme === 'cute' ? 'bg-pink-50/50' : 'bg-gray-50 dark:bg-gray-800') : ''}
                                     `}
                                 >
-                                    <td className="py-4 pl-4 font-bold font-mono text-emerald-600 flex items-center gap-2">
-                                        {openRowId === order.id ? <ChevronUp className="w-3 h-3 text-gray-400" /> : <ChevronDown className="w-3 h-3 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                                        {order.order_number}
+                                    <td className="py-4 pl-4 font-bold font-mono text-emerald-600 align-top">
+                                        <div className="flex items-center gap-2">
+                                            {openRowId === order.id ? <ChevronUp className="w-3 h-3 text-gray-400" /> : <ChevronDown className="w-3 h-3 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />}
+                                            {order.order_number}
+                                        </div>
                                     </td>
-                                    <td className="py-4 text-xs">
+                                    <td className="py-4 text-xs align-top">
                                         <div className="font-semibold">{new Date(order.date).toLocaleDateString()}</div>
                                         <div className="text-gray-400">{new Date(order.date).toLocaleTimeString()}</div>
                                     </td>
-                                    <td className="py-4 flex items-center gap-2">
-                                       <div className={`p-1 rounded-full ${theme === 'cute' ? 'bg-pink-100 text-pink-500' : 'bg-gray-100 text-gray-500'}`}>
-                                          <User className="w-3 h-3" />
-                                       </div>
-                                       {order.customer || 'Guest'}
+                                    <td className="py-4 align-top">
+                                        {/* ATTRIBUTION CHIPS */}
+                                        {renderAttribution(order)}
                                     </td>
-                                    <td className="py-4 pr-4 text-right font-bold tabular-nums">
+                                    <td className="py-4 pr-4 text-right font-bold tabular-nums align-top">
                                         {formatCurrency(order.total_price)}
                                     </td>
                                 </tr>
-                                {openRowId === order.id && (
+                                {openRowId === order.id && ENABLE_DEBUG_MODE && (
                                     <tr>
                                         <td colSpan={4} className={`p-4 ${theme === 'cute' ? 'bg-pink-50/20' : 'bg-gray-50/50 dark:bg-gray-900/50'}`}>
                                             <div className="text-xs font-mono p-3 rounded-lg border bg-white dark:bg-gray-950 dark:border-gray-800 overflow-x-auto">
                                                 <div className="flex items-center gap-2 mb-2 text-gray-400 uppercase tracking-widest text-[10px] font-bold">
-                                                    <FileJson className="w-3 h-3" /> Conversion Details (Raw)
+                                                    <FileJson className="w-3 h-3" /> Raw Data
                                                 </div>
                                                 <pre className="text-[10px] text-blue-600 dark:text-blue-400">
                                                     {JSON.stringify({
-                                                        utm_source: order.utm_source || 'N/A',
-                                                        utm_medium: order.utm_medium || 'N/A',
-                                                        utm_campaign: order.utm_campaign || 'N/A',
-                                                        landing_site: order.landing_site,
-                                                        referring_site: order.referring_site,
-                                                        discount_codes: order.discount_codes,
-                                                        attributes: order.attributes
+                                                        attribution: { channel: order.attribution_channel, signals: order.all_signals, tier: order.attribution_tier },
+                                                        landing: order.landing_site,
+                                                        referrer: order.referring_site,
+                                                        utm: { source: order.utm_source, medium: order.utm_medium, campaign: order.utm_campaign }
                                                     }, null, 2)}
                                                 </pre>
                                             </div>
@@ -288,8 +452,8 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
 
 const ApiInspector = ({ title, request, response, theme, isError }) => {
   const [isOpen, setIsOpen] = useState(false);
-    
-  if (!response) return null;
+  // Hide if debug mode is off
+  if (!ENABLE_DEBUG_MODE || !response) return null;
 
   return (
     <div className={`mt-2 rounded-lg border overflow-hidden transition-all ${
@@ -434,6 +598,70 @@ const KlaviyoDebugTool = ({ theme, authToken }) => {
     );
 };
 
+// UPDATED DEBUG PANEL TO SHOW SHOPIFY
+const DebugPanel = ({ debug }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  // Hide if debug mode is off
+  if (!ENABLE_DEBUG_MODE || !debug) return null;
+
+  return (
+    <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden mb-12">
+      <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-4 text-white bg-gray-900 hover:bg-gray-800 transition-colors">
+        <div className="flex items-center gap-2"><Terminal className="w-4 h-4 text-green-400" /><h3 className="font-bold uppercase tracking-wider">System Diagnostics</h3></div>
+        <div className="flex items-center gap-2 text-xs text-gray-500"><span>{isOpen ? 'Hide' : 'Show'} Status</span>{isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</div>
+      </button>
+      {isOpen && (
+        <div className="p-6 border-t border-gray-800 break-all whitespace-pre-wrap">
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-8 text-gray-400">
+            
+            {/* SHOPIFY DEBUG COLUMN */}
+            <div className="bg-gray-900/50 p-4 rounded border border-green-900/30">
+                <h4 className="text-emerald-400 font-bold mb-3 uppercase text-xs border-b border-gray-700 pb-2">Shopify</h4>
+                <p>Status: <span className={debug.shopify?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.shopify?.status}</span></p>
+                
+                {debug.shopify?.requestUrl && (
+                    <div className="mt-3">
+                        <span className="text-[10px] uppercase text-gray-500">Target URL</span>
+                        <div className="text-[10px] bg-black p-1 rounded text-gray-300 mt-1 truncate hover:whitespace-normal hover:overflow-visible hover:relative hover:z-10">{debug.shopify.requestUrl}</div>
+                    </div>
+                )}
+
+                {debug.shopify?.responseBody && (
+                    <div className="mt-3">
+                        <span className="text-[10px] uppercase text-red-500">Error Body</span>
+                        <div className="text-[10px] bg-red-950/30 p-1 rounded text-red-300 mt-1 overflow-auto max-h-20">
+                            {debug.shopify.responseBody}
+                        </div>
+                    </div>
+                )}
+                 {debug.shopify?.errorDetails && (
+                    <div className="mt-3">
+                        <span className="text-[10px] uppercase text-red-500">JS Error</span>
+                        <div className="text-[10px] text-red-400">{debug.shopify.errorDetails}</div>
+                    </div>
+                )}
+            </div>
+
+            {/* EXISTING COLUMNS */}
+            <div><h4 className="text-blue-400 font-bold mb-3 uppercase text-xs">Facebook</h4><p>Status: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></p></div>
+            <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
+            <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
+            <div>
+              <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4>
+              <p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p>
+              {debug.klaviyo?.logs?.length > 0 && (
+                <div className="mt-2 text-gray-600 text-[10px] max-h-20 overflow-y-auto border-t border-gray-800 pt-1">
+                  {debug.klaviyo.logs.map((l, i) => <div key={i}>{l}</div>)}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const DateRangeChip = ({ start, end, theme }) => {
   if (!start || !end) return null;
   const f = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -522,70 +750,6 @@ const LoginScreen = ({ onLogin }) => {
         </form>
         <div className="mt-8 text-center"><p className="text-[10px] text-slate-400 font-medium uppercase tracking-widest">Secured by NIMOUL</p></div>
       </div>
-    </div>
-  );
-};
-
-// UPDATED DEBUG PANEL TO SHOW SHOPIFY
-const DebugPanel = ({ debug }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  // Hide if debug mode is off
-  if (!ENABLE_DEBUG_MODE || !debug) return null;
-
-  return (
-    <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden mb-12">
-      <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-4 text-white bg-gray-900 hover:bg-gray-800 transition-colors">
-        <div className="flex items-center gap-2"><Terminal className="w-4 h-4 text-green-400" /><h3 className="font-bold uppercase tracking-wider">System Diagnostics</h3></div>
-        <div className="flex items-center gap-2 text-xs text-gray-500"><span>{isOpen ? 'Hide' : 'Show'} Status</span>{isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</div>
-      </button>
-      {isOpen && (
-        <div className="p-6 border-t border-gray-800 break-all whitespace-pre-wrap">
-          <div className="grid grid-cols-1 lg:grid-cols-5 gap-8 text-gray-400">
-            
-            {/* SHOPIFY DEBUG COLUMN */}
-            <div className="bg-gray-900/50 p-4 rounded border border-green-900/30">
-                <h4 className="text-emerald-400 font-bold mb-3 uppercase text-xs border-b border-gray-700 pb-2">Shopify</h4>
-                <p>Status: <span className={debug.shopify?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.shopify?.status}</span></p>
-                
-                {debug.shopify?.requestUrl && (
-                    <div className="mt-3">
-                        <span className="text-[10px] uppercase text-gray-500">Target URL</span>
-                        <div className="text-[10px] bg-black p-1 rounded text-gray-300 mt-1 truncate hover:whitespace-normal hover:overflow-visible hover:relative hover:z-10">{debug.shopify.requestUrl}</div>
-                    </div>
-                )}
-
-                {debug.shopify?.responseBody && (
-                    <div className="mt-3">
-                        <span className="text-[10px] uppercase text-red-500">Error Body</span>
-                        <div className="text-[10px] bg-red-950/30 p-1 rounded text-red-300 mt-1 overflow-auto max-h-20">
-                            {debug.shopify.responseBody}
-                        </div>
-                    </div>
-                )}
-                 {debug.shopify?.errorDetails && (
-                    <div className="mt-3">
-                        <span className="text-[10px] uppercase text-red-500">JS Error</span>
-                        <div className="text-[10px] text-red-400">{debug.shopify.errorDetails}</div>
-                    </div>
-                )}
-            </div>
-
-            {/* EXISTING COLUMNS */}
-            <div><h4 className="text-blue-400 font-bold mb-3 uppercase text-xs">Facebook</h4><p>Status: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></p></div>
-            <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
-            <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
-            <div>
-              <h4 className="text-cyan-400 font-bold mb-3 uppercase text-xs">Klaviyo</h4>
-              <p>Status: <span className={debug.klaviyo?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.klaviyo?.status}</span></p>
-              {debug.klaviyo?.logs?.length > 0 && (
-                <div className="mt-2 text-gray-600 text-[10px] max-h-20 overflow-y-auto border-t border-gray-800 pt-1">
-                  {debug.klaviyo.logs.map((l, i) => <div key={i}>{l}</div>)}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
@@ -929,8 +1093,8 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
 
 const CustomChartTooltip = ({ active, payload, label, theme }) => {
   if (!active || !payload) return null;
-  const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(val);
-   
+  const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(val);
+    
   return (
     <div className={`p-4 rounded-xl border shadow-xl ${theme === 'dark' ? 'bg-gray-900 border-gray-800 text-white' : 'bg-white border-gray-100'}`}>
       <p className="mb-2 font-semibold text-sm">{label}</p>
@@ -951,7 +1115,7 @@ export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
-   
+    
   const [theme, setTheme] = useState('cute');
   // CHANGED: Default time set to Today
   const [timeRange, setTimeRange] = useState('Today');
@@ -965,7 +1129,7 @@ export default function Home() {
       pinterest: false,
       klaviyo: false
   });
-   
+    
   const [chartType, setChartType] = useState('bar'); 
   const [apiData, setApiData] = useState({ 
       trend: [], 
@@ -975,7 +1139,7 @@ export default function Home() {
       dateRange: {} 
   });
   const [loading, setLoading] = useState(false);
-   
+    
   const [showRevenue, setShowRevenue] = useState(true);
   const [showSpend, setShowSpend] = useState(true);
   const [showRoas, setShowRoas] = useState(false);
@@ -1049,7 +1213,7 @@ export default function Home() {
     if (range === 'Custom') { setShowDatePicker(true); } else { setTimeRange(range); setCustomStart(''); setCustomEnd(''); }
   };
   const handleCustomDateApply = (start, end) => { setCustomStart(start); setCustomEnd(end); setTimeRange('Custom'); setShowDatePicker(false); };
-   
+    
   const togglePlatform = (p) => {
       setToggles(prev => ({ ...prev, [p]: !prev[p] }));
   };
@@ -1308,6 +1472,13 @@ export default function Home() {
                     platform="shopify" 
                   />
               </div>
+
+              {/* NEW: THE MAIN BRAIN - ATTRIBUTION REALITY CHECK */}
+              <AttributionRealityCheck 
+                  shopifyOrders={apiData.shopify.orders} 
+                  platformTotals={platformTotals} 
+                  theme={theme} 
+              />
 
               <div className="grid grid-cols-1 mb-10">
                 <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
