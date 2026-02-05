@@ -12,7 +12,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown, ShoppingBag, MousePointer, ChevronLeft, ChevronRight, User
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -57,7 +57,7 @@ const getCompareLabel = (range) => {
 
 const ApiInspector = ({ title, request, response, theme, isError }) => {
   const [isOpen, setIsOpen] = useState(false);
-   
+    
   if (!response) return null;
 
   return (
@@ -244,7 +244,7 @@ const LoginScreen = ({ onLogin }) => {
     e.preventDefault();
     setLoading(true);
     setError('');
-     
+      
     try {
       const res = await fetch('/api/login', {
         method: 'POST',
@@ -352,10 +352,12 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
                 </div>
                 {/* Details Wrapper: Hidden on Mobile unless Open, Always Block on Desktop */}
                 <div className={`${isOpen ? 'block' : 'hidden'} md:block`}>
-                    <div className={`flex items-center space-x-1 text-sm font-medium ${isPositive ? (theme === 'cute' ? 'text-teal-500' : 'text-emerald-600') : (theme === 'cute' ? 'text-rose-400' : 'text-rose-500')}`}>
-                        <span>{change > 0 ? '+' : ''}{change}%</span>
-                        {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
-                    </div>
+                   {change !== undefined && (
+                        <div className={`flex items-center space-x-1 text-sm font-medium ${isPositive ? (theme === 'cute' ? 'text-teal-500' : 'text-emerald-600') : (theme === 'cute' ? 'text-rose-400' : 'text-rose-500')}`}>
+                            <span>{change > 0 ? '+' : ''}{change}%</span>
+                            {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
+                        </div>
+                   )}
                 </div>
             </div>
 
@@ -413,6 +415,80 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, colorClass, t
         </div>
     </div>
 );
+
+const ShopifyOrdersTable = ({ orders, theme }) => {
+    const [currentPage, setCurrentPage] = useState(1);
+    const ITEMS_PER_PAGE = 10;
+    const MAX_PAGES = 3;
+    
+    if (!orders || orders.length === 0) return <div className="p-6 text-gray-400 text-sm">No recent orders found.</div>;
+
+    // Sort Latest to Oldest (Usually API returns this way, but we enforce)
+    const sortedOrders = [...orders].sort((a, b) => new Date(b.date) - new Date(a.date));
+    
+    // Pagination Logic
+    const totalItems = Math.min(sortedOrders.length, ITEMS_PER_PAGE * MAX_PAGES);
+    const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
+    
+    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+    const currentOrders = sortedOrders.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+
+    const handleNext = () => { if (currentPage < totalPages) setCurrentPage(p => p + 1); };
+    const handlePrev = () => { if (currentPage > 1) setCurrentPage(p => p - 1); };
+
+    return (
+        <div>
+            <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[600px]">
+                    <thead>
+                        <tr className={`border-b text-xs uppercase tracking-wide
+                            ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
+                        `}>
+                            <th className="py-3 pl-4 font-bold">Order #</th>
+                            <th className="py-3 text-left font-bold">Date & Time</th>
+                            <th className="py-3 text-left font-bold">Customer</th>
+                            <th className="py-3 pr-4 text-right font-bold">Value</th>
+                        </tr>
+                    </thead>
+                    <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
+                        {currentOrders.map((order) => (
+                            <tr key={order.id} className={`border-b transition-colors
+                                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
+                            `}>
+                                <td className="py-4 pl-4 font-bold font-mono text-emerald-600">{order.order_number}</td>
+                                <td className="py-4 text-xs">
+                                    <div className="font-semibold">{new Date(order.date).toLocaleDateString()}</div>
+                                    <div className="text-gray-400">{new Date(order.date).toLocaleTimeString()}</div>
+                                </td>
+                                <td className="py-4 flex items-center gap-2">
+                                   <div className={`p-1 rounded-full ${theme === 'cute' ? 'bg-pink-100 text-pink-500' : 'bg-gray-100 text-gray-500'}`}>
+                                      <User className="w-3 h-3" />
+                                   </div>
+                                   {order.customer || 'Guest'}
+                                </td>
+                                <td className="py-4 pr-4 text-right font-bold tabular-nums">
+                                    {formatCurrency(order.total_price)}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            
+            {/* Pagination Controls */}
+            {totalPages > 1 && (
+                <div className="flex justify-between items-center p-4 border-t border-gray-100 dark:border-gray-700">
+                    <span className="text-xs text-gray-400">Showing {startIndex + 1}-{Math.min(startIndex + ITEMS_PER_PAGE, totalItems)} of {totalItems}</span>
+                    <div className="flex gap-2">
+                        <button onClick={handlePrev} disabled={currentPage === 1} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"><ChevronLeft className="w-5 h-5" /></button>
+                        <span className="px-2 py-1 text-xs font-bold bg-gray-100 dark:bg-gray-800 rounded">{currentPage} / {totalPages}</span>
+                        <button onClick={handleNext} disabled={currentPage === totalPages} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"><ChevronRight className="w-5 h-5" /></button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
 
 const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   const [sortConfig, setSortConfig] = useState({ key: '', direction: '' });
@@ -647,6 +723,7 @@ export default function Home() {
   const [apiData, setApiData] = useState({ 
       trend: [], 
       campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [], klaviyoDiagnostics: {} }, 
+      shopify: { summary: { sessions: 0, purchases: 0, revenue: 0, atc: 0 }, orders: [] },
       debug: null, 
       dateRange: {} 
   });
@@ -663,7 +740,7 @@ export default function Home() {
     setMounted(true);
     const storedToken = localStorage.getItem('dashboard_token');
     const storedLoginTime = localStorage.getItem('dashboard_login_time');
-    
+     
     if (storedToken && storedLoginTime) {
       const now = Date.now();
       const loginTime = parseInt(storedLoginTime, 10);
@@ -730,7 +807,7 @@ export default function Home() {
       setToggles(prev => ({ ...prev, [p]: !prev[p] }));
   };
 
-  // Process data based on toggles for Graph
+  // Process data based on toggles for Graph (SHOPIFY EXCLUDED)
   const processedData = useMemo(() => {
     if (!apiData.trend) return [];
     return apiData.trend.map(day => {
@@ -795,8 +872,7 @@ export default function Home() {
       return sums;
   }, [apiData]);
 
-  // CALCULATE TOP CARDS: SUM OF THE VISIBLE PLATFORM CARDS
-  // This ensures 100% consistency between top summary and bottom details
+  // CALCULATE TOP CARDS: SUM OF THE VISIBLE PLATFORM CARDS (SHOPIFY EXCLUDED)
   const totals = useMemo(() => {
     let s = 0;
     let r = 0;
@@ -831,6 +907,9 @@ export default function Home() {
         r += (platformTotals.klaviyoCampaigns.revenue + platformTotals.klaviyoFlows.revenue);
         c += (platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoFlows.orders);
     }
+
+    // Explicitly Exclude Shopify from blended totals as requested
+    // No Shopify data added here.
 
     const roas = paidSpend > 0 ? (paidRevenue / paidSpend).toFixed(2) : 0;
 
@@ -948,8 +1027,49 @@ export default function Home() {
              <div className="h-[600px] flex flex-col items-center justify-center text-gray-400"><Loader2 className="w-10 h-10 animate-spin mb-4" /><p>Fetching Data...</p></div>
           ) : (
             <>
-              {/* MAIN METRIC CARDS (BLENDED) */}
-              {/* CHANGED: grid-cols-2 on mobile */}
+              {/* === SHOPIFY SPECIFIC SECTION (TOP) === */}
+              {apiData.shopify && (
+                  <div className="mb-8">
+                      <div className="flex items-center gap-2 mb-4">
+                          <ShoppingBag className={`w-5 h-5 ${theme === 'cute' ? 'text-emerald-500' : 'text-emerald-500'}`} />
+                          <h3 className="font-bold text-gray-500 uppercase tracking-wider text-xs">Shopify Sales Overview</h3>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
+                          <MetricCard 
+                              title="Total Sessions" 
+                              value={formatNumber(apiData.shopify.summary.sessions)} 
+                              isPositive={true} 
+                              icon={MousePointer} 
+                              subValue="Traffic" 
+                              timeLabel={getTimeLabel(timeRange)} 
+                              compareLabel="from Shopify"
+                              theme={theme} 
+                          />
+                          <MetricCard 
+                              title="Total Purchases" 
+                              value={formatNumber(apiData.shopify.summary.purchases)} 
+                              isPositive={true} 
+                              icon={ShoppingBag} 
+                              subValue={`Rev: ${formatCurrency(apiData.shopify.summary.revenue)}`}
+                              timeLabel={getTimeLabel(timeRange)} 
+                              compareLabel="> $0 Value"
+                              theme={theme} 
+                          />
+                          <MetricCard 
+                              title="Add To Carts" 
+                              value={formatNumber(apiData.shopify.summary.atc)} 
+                              isPositive={true} 
+                              icon={ShoppingCart} 
+                              subValue="Intent" 
+                              timeLabel={getTimeLabel(timeRange)} 
+                              compareLabel="Events"
+                              theme={theme} 
+                          />
+                      </div>
+                  </div>
+              )}
+
+              {/* MAIN METRIC CARDS (BLENDED - NO SHOPIFY) */}
               <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-8">
                 <MetricCard title="Total Spend" value={formatCurrency(totals.spend)} change={totals.spendGrowth} isPositive={true} icon={DollarSign} subValue="Ad Spend" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Total Revenue" value={formatCurrency(totals.revenue)} change={totals.revGrowth} isPositive={totals.revGrowth > 0} icon={CreditCard} subValue="Revenue" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
@@ -1015,8 +1135,20 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* GRID: AD PLATFORMS */}
+              {/* GRID: AD PLATFORMS & SHOPIFY ORDERS TABLE */}
               <div className="grid grid-cols-1 gap-8 mb-8">
+                  
+                  {/* === NEW: SHOPIFY ORDERS TABLE (ABOVE FACEBOOK) === */}
+                  {apiData.shopify && apiData.shopify.orders && apiData.shopify.orders.length > 0 && (
+                      <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                        <div className="flex items-center space-x-2 mb-6">
+                            <ShoppingBag className={`w-5 h-5 ${theme === 'cute' ? 'text-emerald-500' : 'text-emerald-500'}`} />
+                            <h3 className="font-bold">Recent Shopify Orders</h3>
+                        </div>
+                        <ShopifyOrdersTable orders={apiData.shopify.orders} theme={theme} />
+                      </div>
+                  )}
+
                   <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.facebook} theme={theme} />
