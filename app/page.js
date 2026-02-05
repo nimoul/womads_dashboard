@@ -131,9 +131,12 @@ const ShopifySpecialCard = ({ data, theme, timeLabel }) => {
     );
 };
 
+
 const ShopifyOrdersTable = ({ orders, theme }) => {
-    // --- CHANGED: Switched from Pagination to Collapse/Expand ---
-    const [isExpanded, setIsExpanded] = useState(false);
+    // Controls how many orders are shown in the list
+    const [isListExpanded, setIsListExpanded] = useState(false);
+    // Controls which specific order row is currently open to show JSON
+    const [openRowId, setOpenRowId] = useState(null);
     
     if (!orders || orders.length === 0) return <div className="p-6 text-gray-400 text-sm">No recent orders found.</div>;
 
@@ -141,8 +144,13 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
     const sortedOrders = [...orders].sort((a, b) => new Date(b.date) - new Date(a.date));
     
     // Determine visible items (3 if collapsed, all if expanded)
-    const visibleOrders = isExpanded ? sortedOrders : sortedOrders.slice(0, 3);
+    const visibleOrders = isListExpanded ? sortedOrders : sortedOrders.slice(0, 3);
     const hiddenCount = sortedOrders.length - 3;
+
+    const toggleRow = (id) => {
+        if (openRowId === id) setOpenRowId(null);
+        else setOpenRowId(id);
+    };
 
     return (
         <div>
@@ -160,41 +168,71 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
                     </thead>
                     <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
                         {visibleOrders.map((order) => (
-                            <tr key={order.id} className={`border-b transition-colors
-                                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
-                            `}>
-                                <td className="py-4 pl-4 font-bold font-mono text-emerald-600">{order.order_number}</td>
-                                <td className="py-4 text-xs">
-                                    <div className="font-semibold">{new Date(order.date).toLocaleDateString()}</div>
-                                    <div className="text-gray-400">{new Date(order.date).toLocaleTimeString()}</div>
-                                </td>
-                                <td className="py-4 flex items-center gap-2">
-                                   <div className={`p-1 rounded-full ${theme === 'cute' ? 'bg-pink-100 text-pink-500' : 'bg-gray-100 text-gray-500'}`}>
-                                      <User className="w-3 h-3" />
-                                   </div>
-                                   {order.customer || 'Guest'}
-                                </td>
-                                <td className="py-4 pr-4 text-right font-bold tabular-nums">
-                                    {formatCurrency(order.total_price)}
-                                </td>
-                            </tr>
+                            <React.Fragment key={order.id}>
+                                <tr 
+                                    onClick={() => toggleRow(order.id)}
+                                    className={`border-b transition-colors cursor-pointer group
+                                        ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
+                                        ${openRowId === order.id ? (theme === 'cute' ? 'bg-pink-50/50' : 'bg-gray-50 dark:bg-gray-800') : ''}
+                                    `}
+                                >
+                                    <td className="py-4 pl-4 font-bold font-mono text-emerald-600 flex items-center gap-2">
+                                        {openRowId === order.id ? <ChevronUp className="w-3 h-3 text-gray-400" /> : <ChevronDown className="w-3 h-3 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />}
+                                        {order.order_number}
+                                    </td>
+                                    <td className="py-4 text-xs">
+                                        <div className="font-semibold">{new Date(order.date).toLocaleDateString()}</div>
+                                        <div className="text-gray-400">{new Date(order.date).toLocaleTimeString()}</div>
+                                    </td>
+                                    <td className="py-4 flex items-center gap-2">
+                                       <div className={`p-1 rounded-full ${theme === 'cute' ? 'bg-pink-100 text-pink-500' : 'bg-gray-100 text-gray-500'}`}>
+                                          <User className="w-3 h-3" />
+                                       </div>
+                                       {order.customer || 'Guest'}
+                                    </td>
+                                    <td className="py-4 pr-4 text-right font-bold tabular-nums">
+                                        {formatCurrency(order.total_price)}
+                                    </td>
+                                </tr>
+                                {openRowId === order.id && (
+                                    <tr>
+                                        <td colSpan={4} className={`p-4 ${theme === 'cute' ? 'bg-pink-50/20' : 'bg-gray-50/50 dark:bg-gray-900/50'}`}>
+                                            <div className="text-xs font-mono p-3 rounded-lg border bg-white dark:bg-gray-950 dark:border-gray-800 overflow-x-auto">
+                                                <div className="flex items-center gap-2 mb-2 text-gray-400 uppercase tracking-widest text-[10px] font-bold">
+                                                    <FileJson className="w-3 h-3" /> Conversion Details (Raw)
+                                                </div>
+                                                <pre className="text-[10px] text-blue-600 dark:text-blue-400">
+                                                    {JSON.stringify({
+                                                        utm_source: order.utm_source || 'N/A',
+                                                        utm_medium: order.utm_medium || 'N/A',
+                                                        utm_campaign: order.utm_campaign || 'N/A',
+                                                        landing_site: order.landing_site,
+                                                        referring_site: order.referring_site,
+                                                        discount_codes: order.discount_codes,
+                                                        attributes: order.attributes
+                                                    }, null, 2)}
+                                                </pre>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                )}
+                            </React.Fragment>
                         ))}
                     </tbody>
                 </table>
             </div>
             
-            {/* --- CHANGED: Expansion Button --- */}
             {sortedOrders.length > 3 && (
                 <div className="p-4 flex justify-center border-t border-gray-100 dark:border-gray-700">
                     <button 
-                        onClick={() => setIsExpanded(!isExpanded)}
+                        onClick={() => setIsListExpanded(!isListExpanded)}
                         className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold uppercase tracking-wider transition-all
                             ${theme === 'cute' 
                                 ? 'bg-pink-50 text-pink-600 hover:bg-pink-100' 
                                 : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'}
                         `}
                     >
-                        {isExpanded ? (
+                        {isListExpanded ? (
                             <>Show Less <ChevronUp className="w-4 h-4" /></>
                         ) : (
                             <>Show {hiddenCount} More Orders <ChevronDown className="w-4 h-4" /></>
@@ -205,6 +243,7 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
         </div>
     );
 };
+
 
 const ApiInspector = ({ title, request, response, theme, isError }) => {
   const [isOpen, setIsOpen] = useState(false);
