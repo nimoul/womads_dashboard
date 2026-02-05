@@ -4,7 +4,7 @@
 // 🔧 DEBUG TOGGLE
 // Set to 'true' to show Campaign IDs and the Revenue Inspector Tool
 // Set to 'false' to hide them for a cleaner UI
-const ENABLE_DEBUG_MODE = false;
+const ENABLE_DEBUG_MODE = true;
 // ==========================================
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -445,19 +445,51 @@ const LoginScreen = ({ onLogin }) => {
   );
 };
 
+// UPDATED DEBUG PANEL TO SHOW SHOPIFY
 const DebugPanel = ({ debug }) => {
   const [isOpen, setIsOpen] = useState(false);
   // Hide if debug mode is off
   if (!ENABLE_DEBUG_MODE || !debug) return null;
+
   return (
-    <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden">
+    <div className="mt-12 bg-gray-950 rounded-xl border border-gray-800 text-left font-mono text-sm shadow-2xl overflow-hidden mb-12">
       <button onClick={() => setIsOpen(!isOpen)} className="w-full flex justify-between items-center p-4 text-white bg-gray-900 hover:bg-gray-800 transition-colors">
         <div className="flex items-center gap-2"><Terminal className="w-4 h-4 text-green-400" /><h3 className="font-bold uppercase tracking-wider">System Diagnostics</h3></div>
         <div className="flex items-center gap-2 text-xs text-gray-500"><span>{isOpen ? 'Hide' : 'Show'} Status</span>{isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</div>
       </button>
       {isOpen && (
         <div className="p-6 border-t border-gray-800 break-all whitespace-pre-wrap">
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-10 text-gray-400">
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-8 text-gray-400">
+            
+            {/* SHOPIFY DEBUG COLUMN */}
+            <div className="bg-gray-900/50 p-4 rounded border border-green-900/30">
+                <h4 className="text-emerald-400 font-bold mb-3 uppercase text-xs border-b border-gray-700 pb-2">Shopify</h4>
+                <p>Status: <span className={debug.shopify?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.shopify?.status}</span></p>
+                
+                {debug.shopify?.requestUrl && (
+                    <div className="mt-3">
+                        <span className="text-[10px] uppercase text-gray-500">Target URL</span>
+                        <div className="text-[10px] bg-black p-1 rounded text-gray-300 mt-1 truncate hover:whitespace-normal hover:overflow-visible hover:relative hover:z-10">{debug.shopify.requestUrl}</div>
+                    </div>
+                )}
+
+                {debug.shopify?.responseBody && (
+                    <div className="mt-3">
+                        <span className="text-[10px] uppercase text-red-500">Error Body</span>
+                        <div className="text-[10px] bg-red-950/30 p-1 rounded text-red-300 mt-1 overflow-auto max-h-20">
+                            {debug.shopify.responseBody}
+                        </div>
+                    </div>
+                )}
+                 {debug.shopify?.errorDetails && (
+                    <div className="mt-3">
+                        <span className="text-[10px] uppercase text-red-500">JS Error</span>
+                        <div className="text-[10px] text-red-400">{debug.shopify.errorDetails}</div>
+                    </div>
+                )}
+            </div>
+
+            {/* EXISTING COLUMNS */}
             <div><h4 className="text-blue-400 font-bold mb-3 uppercase text-xs">Facebook</h4><p>Status: <span className={debug.facebook?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.facebook?.status}</span></p></div>
             <div><h4 className="text-orange-400 font-bold mb-3 uppercase text-xs">Google</h4><p>Status: <span className={debug.google?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.google?.status}</span></p></div>
             <div><h4 className="text-red-500 font-bold mb-3 uppercase text-xs">Pinterest</h4><p>Status: <span className={debug.pinterest?.status === 'Success' ? "text-green-400" : "text-red-500"}>{debug.pinterest?.status}</span></p></div>
@@ -502,12 +534,12 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
                 </div>
                 {/* Details Wrapper: Hidden on Mobile unless Open, Always Block on Desktop */}
                 <div className={`${isOpen ? 'block' : 'hidden'} md:block`}>
-                   {change !== undefined && (
+                    {change !== undefined && (
                         <div className={`flex items-center space-x-1 text-sm font-medium ${isPositive ? (theme === 'cute' ? 'text-teal-500' : 'text-emerald-600') : (theme === 'cute' ? 'text-rose-400' : 'text-rose-500')}`}>
                             <span>{change > 0 ? '+' : ''}{change}%</span>
                             {isPositive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
                         </div>
-                   )}
+                    )}
                 </div>
             </div>
 
@@ -536,9 +568,9 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
                 
                  {/* Chevron indicator for mobile to show it expands */}
                  {!isOpen && (
-                     <div className="absolute top-4 right-4 md:hidden text-gray-300">
-                         <ChevronDown className="w-4 h-4" />
-                     </div>
+                      <div className="absolute top-4 right-4 md:hidden text-gray-300">
+                          <ChevronDown className="w-4 h-4" />
+                      </div>
                  )}
             </div>
         </div>
@@ -816,7 +848,7 @@ export default function Home() {
     setMounted(true);
     const storedToken = localStorage.getItem('dashboard_token');
     const storedLoginTime = localStorage.getItem('dashboard_login_time');
-     
+      
     if (storedToken && storedLoginTime) {
       const now = Date.now();
       const loginTime = parseInt(storedLoginTime, 10);
