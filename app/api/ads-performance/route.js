@@ -630,13 +630,13 @@ export async function GET(request) {
             // Calculate Totals
             let totalRevenue = 0;
             let totalPurchases = 0;
-            
-            orders.forEach(order => {
-                const val = parseFloat(order.total_price);
-                if (val > 0) {
-                    totalRevenue += val;
-                    totalPurchases += 1;
-                }
+
+            allOrders.forEach(order => {
+                // LIFTED ALL FILTERS: Counts everything (test, voided, $0)
+                const val = parseFloat(order.total_price) || 0;
+                
+                totalRevenue += val;
+                totalPurchases += 1;
             });
 
             // Map for Table
