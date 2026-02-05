@@ -10,21 +10,37 @@ const getActionValue = (actions, actionType) => {
   return action ? Number(action.value) : 0;
 };
 
-// --- TIMEZONE HELPER (CRITICAL FIX) ---
-// Generates the correct offset (e.g., "-05:00" or "-04:00") for America/New_York
+// --- UTM PARSER HELPER ---
+const parseUtms = (url) => {
+    if (!url) return { source: null, medium: null, campaign: null };
+    try {
+        // Handle relative URLs by adding a dummy base
+        const fullUrl = url.startsWith('http') ? url : `http://dummy.com${url}`;
+        const searchParams = new URL(fullUrl).searchParams;
+        return {
+            source: searchParams.get('utm_source'),
+            medium: searchParams.get('utm_medium'),
+            campaign: searchParams.get('utm_campaign'),
+            term: searchParams.get('utm_term'),
+            content: searchParams.get('utm_content')
+        };
+    } catch (e) {
+        return { source: null, medium: null, campaign: null };
+    }
+};
+
+// --- TIMEZONE HELPER ---
 const getEstOffset = () => {
   const date = new Date();
   const timeString = date.toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' });
-  // Extract offset part (e.g., "GMT-5" or "GMT-4")
   const offsetMatch = timeString.match(/GMT([+-]\d+)/);
   if (offsetMatch) {
     const hourOffset = parseInt(offsetMatch[1]);
-    // Format to ISO style "-05:00"
     const sign = hourOffset >= 0 ? '+' : '-';
     const absHour = Math.abs(hourOffset).toString().padStart(2, '0');
     return `${sign}${absHour}:00`;
   }
-  return '-05:00'; // Fallback to Standard EST
+  return '-05:00'; 
 };
 
 // --- AUTH MIDDLEWARE ---
@@ -43,7 +59,6 @@ const getDateRange = (range, customStart, customEnd) => {
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
   }
-  // Use explicit New York time for "Today" calculation
   const estString = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const anchor = new Date(estString);
   const formatDate = (date) => date.toISOString().split('T')[0];
@@ -51,7 +66,7 @@ const getDateRange = (range, customStart, customEnd) => {
   let end = new Date(anchor);
 
   switch (range) {
-    case 'Today': break; // Start/End is today
+    case 'Today': break;
     case 'Yesterday':
       start.setDate(anchor.getDate() - 1);
       end.setDate(anchor.getDate() - 1);
@@ -159,7 +174,6 @@ export async function GET(request) {
     };
 
     try {
-        // STEP 1: FIND METRIC ID
         const metricUrl = 'https://a.klaviyo.com/api/metrics/';
         addTrace('Step 1: Get Metrics', 'Fetching all metrics to find "Placed Order" ID.', 'GET', metricUrl, null, '...fetching...', 'pending');
         
@@ -177,7 +191,6 @@ export async function GET(request) {
         const metricId = placedOrderMetric.id;
         trace[0] = { ...trace[0], responsePayload: metricJson, status: 'success', extractedData: { metricName: placedOrderMetric.attributes.name, metricId: metricId } };
 
-        // STEP 2: GET CAMPAIGN INFO
         const campUrl = `https://a.klaviyo.com/api/campaigns/${debugCampaignId}/`;
         addTrace('Step 2: Get Campaign', 'Fetching details for the specific Campaign ID provided.', 'GET', campUrl, null, '...fetching...', 'pending');
         
@@ -191,7 +204,6 @@ export async function GET(request) {
         
         trace[1] = { ...trace[1], responsePayload: campJson, status: 'success', extractedData: { name: campJson.data.attributes.name, status: campJson.data.attributes.status } };
 
-        // STEP 3: GET REVENUE (REPORTING API)
         const reportUrl = 'https://a.klaviyo.com/api/campaign-values-reports/';
         const reportPayload = {
           "data": {
@@ -240,13 +252,7 @@ export async function GET(request) {
     facebook: { status: 'Not Attempted' }, 
     google: { status: 'Not Attempted' }, 
     pinterest: { status: 'Not Attempted' }, 
-    klaviyo: { 
-        status: 'Not Attempted', 
-        logs: [], 
-        requests: {}, 
-        responses: {},
-        trace: {} 
-    }, 
+    klaviyo: { status: 'Not Attempted', logs: [], requests: {}, responses: {}, trace: {} }, 
     shopify: { status: 'Not Attempted' },
     env: {}, 
     dateRange: {} 
@@ -484,7 +490,6 @@ export async function GET(request) {
             }
         });
 
-        // Deduplicate
         const mergedMap = {};
         finalCampaignsList.forEach(c => {
             if (!mergedMap[c.id]) { mergedMap[c.id] = c; } 
@@ -495,7 +500,6 @@ export async function GET(request) {
         });
         finalCampaignsList = Object.values(mergedMap);
 
-        // Process Flows
         const flowStatsMap = {};
         if (flowAggJson.data?.attributes?.data) {
             flowAggJson.data.attributes.data.forEach(group => {
@@ -559,7 +563,7 @@ export async function GET(request) {
       }
     })(),
 
-    // SHOPIFY (RE-ENGINEERED WITH TIMEZONE & PAGINATION FIXES)
+    // SHOPIFY (RE-ENGINEERED: TIMEZONE + UTM + PAGINATION)
     (async () => {
         if (!shopifyToken || !shopifyDomain) {
             debugLog.shopify.status = 'Skipped (Missing Env Vars)';
@@ -570,23 +574,21 @@ export async function GET(request) {
             const cleanDomain = shopifyDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
             let allOrders = [];
             
-            // --- TIMEZONE FIX ---
-            // Shopify API assumes UTC if no offset is provided.
-            // We must append the correct offset (e.g. -05:00) so Shopify interprets "00:00:00" as "Midnight EST", not "Midnight UTC".
+            // TIMEZONE FIX
             const offset = getEstOffset(); 
             const createdMin = `${startDate}T00:00:00${offset}`;
             const createdMax = `${endDate}T23:59:59${offset}`;
 
-            // URL ENCODING: We must encode the timestamps properly, especially if the offset has a '+' symbol
             const encodedMin = encodeURIComponent(createdMin);
             const encodedMax = encodeURIComponent(createdMax);
 
-            let nextUrl = `https://${cleanDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${encodedMin}&created_at_max=${encodedMax}&limit=250&fields=id,name,created_at,total_price,customer,financial_status,test`;
+            // Added: landing_site, referring_site, note_attributes, discount_codes
+            let nextUrl = `https://${cleanDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${encodedMin}&created_at_max=${encodedMax}&limit=250&fields=id,name,created_at,total_price,customer,financial_status,test,landing_site,referring_site,note_attributes,discount_codes`;
 
             debugLog.shopify.requestUrl = nextUrl;
             debugLog.shopify.dateParams = { min: createdMin, max: createdMax };
 
-            // --- PAGINATION LOOP ---
+            // PAGINATION LOOP
             while (nextUrl) {
                 const res = await fetch(nextUrl, {
                     headers: { 'X-Shopify-Access-Token': shopifyToken, 'Content-Type': 'application/json' }
@@ -613,27 +615,12 @@ export async function GET(request) {
                     if (match) nextUrl = match[1];
                 }
             }
-
-            // --- REVENUE CALCULATION FIX ---
-            // Matches Shopify Dashboard "Net Sales" Logic:
-            // 1. Exclude Test Orders
-            // 2. Exclude Voided (Cancelled)
-            // 3. Count gross price (Shopify dashboard might subtract refunds, but standard 'Orders' list shows gross.
-            //    To match 'Orders' list count, we count everything valid. To match 'Total Sales', we'd need refunds.)
             
             let totalRevenue = 0;
             let totalPurchases = 0;
 
             allOrders.forEach(order => {
-                // EXCLUSION LOGIC:
-                // Test orders should almost always be excluded from revenue.
                 if (order.test) return; 
-                
-                // Voided/Cancelled orders: 
-                // If you want to match the "Orders" list count, keep them. 
-                // If you want to match the "Total Sales" dashboard card, exclude them.
-                // Given "Yesterday is twice higher", it implies cancelled orders were being counted.
-                // We will EXCLUDE voided orders to be safe and match 'Sales'.
                 if (order.financial_status === 'voided') return;
 
                 const val = parseFloat(order.total_price) || 0;
@@ -641,17 +628,27 @@ export async function GET(request) {
                 totalPurchases += 1;
             });
 
-            // Map for Table
-            // Sort by Date DESC for the table
             allOrders.sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
 
-            const mappedOrders = allOrders.map(o => ({
-                id: o.id,
-                order_number: o.name,
-                date: o.created_at,
-                total_price: parseFloat(o.total_price),
-                customer: o.customer ? `${o.customer.first_name || ''} ${o.customer.last_name || ''}`.trim() : 'Guest'
-            }));
+            const mappedOrders = allOrders.map(o => {
+                // PARSE UTMs from landing_site or note_attributes
+                const utms = parseUtms(o.landing_site);
+                
+                return {
+                    id: o.id,
+                    order_number: o.name,
+                    date: o.created_at,
+                    total_price: parseFloat(o.total_price),
+                    customer: o.customer ? `${o.customer.first_name || ''} ${o.customer.last_name || ''}`.trim() : 'Guest',
+                    landing_site: o.landing_site,
+                    referring_site: o.referring_site,
+                    utm_source: utms.source,
+                    utm_medium: utms.medium,
+                    utm_campaign: utms.campaign,
+                    discount_codes: o.discount_codes?.map(d => d.code).join(', ') || '',
+                    attributes: o.note_attributes || []
+                };
+            });
 
             debugLog.shopify.status = 'Success';
             debugLog.shopify.orderCount = mappedOrders.length;
