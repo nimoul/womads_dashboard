@@ -419,16 +419,16 @@ export async function GET(request) {
 
         const campaignMap = {}; 
         allCampaignsRaw.forEach(c => {
-             let rawStatus = c.attributes.status || 'Unknown';
-             let formattedStatus = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase();
-             campaignMap[c.id] = {
-                 id: c.id,
-                 name: c.attributes.name,
-                 status: formattedStatus,
-                 sendDate: c.attributes.send_time || c.attributes.scheduled_at || c.attributes.updated_at,
-                 purchases: 0,
-                 purchaseConversionValue: 0,
-             };
+              let rawStatus = c.attributes.status || 'Unknown';
+              let formattedStatus = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase();
+              campaignMap[c.id] = {
+                  id: c.id,
+                  name: c.attributes.name,
+                  status: formattedStatus,
+                  sendDate: c.attributes.send_time || c.attributes.scheduled_at || c.attributes.updated_at,
+                  purchases: 0,
+                  purchaseConversionValue: 0,
+              };
         });
 
         // 4. SMART LOOKUP
@@ -438,7 +438,7 @@ export async function GET(request) {
                 const messageId = group.dimensions[0];
                 const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
                 if ((totalRev > 0 || group.measurements.count.reduce((a,b)=>a+b, 0) > 0) && messageId && messageId.length > 10) {
-                     moneyMessageIds.add(messageId);
+                      moneyMessageIds.add(messageId);
                 }
             });
         }
@@ -589,24 +589,38 @@ export async function GET(request) {
       }
     })(),
 
-    // SHOPIFY
+    // SHOPIFY (UPDATED WITH FIX & DEBUGGING)
     (async () => {
-        if (!shopifyToken || !shopifyDomain) return null;
+        if (!shopifyToken || !shopifyDomain) {
+            debugLog.shopify.status = 'Skipped (Missing Env Vars)';
+            return null;
+        }
+        
         try {
-            // Fetch Orders
-            // Note: Sessions and ATC are not available via REST Admin API (requires Analytics API or Plus), 
-            // so we will return 0 for those but accurate data for Orders.
-            // We fetch up to 3 pages worth (30 items) for the table, but we need total count for the card.
-            // Limiting to 250 for performance to get totals within range.
+            // 1. SANITIZE DOMAIN (The likely fix)
+            // Removes 'https://' and trailing '/' to ensure clean URL construction
+            const cleanDomain = shopifyDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
             
-            const ordersUrl = `https://${shopifyDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${startDate}T00:00:00&created_at_max=${endDate}T23:59:59&limit=250&fields=id,name,created_at,total_price,customer`;
+            // 2. CONSTRUCT URL
+            const ordersUrl = `https://${cleanDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${startDate}T00:00:00&created_at_max=${endDate}T23:59:59&limit=250&fields=id,name,created_at,total_price,customer`;
+            
+            // 3. LOG REQUEST FOR DEBUGGING
+            debugLog.shopify.requestUrl = ordersUrl; 
             
             const res = await fetch(ordersUrl, {
-                headers: { 'X-Shopify-Access-Token': shopifyToken, 'Content-Type': 'application/json' }
+                headers: { 
+                    'X-Shopify-Access-Token': shopifyToken, 
+                    'Content-Type': 'application/json' 
+                }
             });
             
+            // 4. CAPTURE RESPONSE STATUS
+            debugLog.shopify.httpStatus = res.status;
+
             if (!res.ok) {
+                 const errorText = await res.text();
                  debugLog.shopify.status = `Error: ${res.status}`;
+                 debugLog.shopify.responseBody = errorText; 
                  return null;
             }
             
@@ -625,7 +639,7 @@ export async function GET(request) {
                 }
             });
 
-            // Map for Table (Front-end will paginate)
+            // Map for Table
             const mappedOrders = orders.map(o => ({
                 id: o.id,
                 order_number: o.name,
@@ -635,19 +649,22 @@ export async function GET(request) {
             }));
 
             debugLog.shopify.status = 'Success';
+            debugLog.shopify.orderCount = mappedOrders.length;
             
             return {
                 summary: {
-                    sessions: 0, // Not available in REST
+                    sessions: 0, 
                     purchases: totalPurchases,
                     revenue: totalRevenue,
-                    atc: 0 // Not available in REST
+                    atc: 0 
                 },
                 orders: mappedOrders
             };
 
         } catch (e) {
-            debugLog.shopify.status = e.message;
+            console.error("Shopify Fetch Error:", e);
+            debugLog.shopify.status = 'Network Error';
+            debugLog.shopify.errorDetails = e.message;
             return null;
         }
     })()
