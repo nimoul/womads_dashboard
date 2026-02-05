@@ -873,7 +873,10 @@ export default function Home() {
             </div>
             <div className="flex items-center space-x-4">
                {apiData.source === 'mock' && <span className="text-xs px-2 py-1 bg-yellow-100 text-yellow-800 rounded">Demo Mode</span>}
-               <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
+               {/* CHANGED: Hide chip on mobile in the top bar */}
+               <div className="hidden md:block">
+                  <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
+               </div>
                <div className={`hidden lg:flex items-center px-4 py-1.5 rounded-full border
                  ${theme === 'cute' ? 'bg-white border-pink-100 text-pink-400' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-gray-800 dark:border-gray-700'}
                `}><span className="text-xs font-bold mr-2">EST</span><span className="text-sm font-mono">{currentTime}</span></div>
@@ -891,10 +894,16 @@ export default function Home() {
           </div>
         </nav>
 
+        {/* CHANGED: New Mobile Date Range Bar */}
+        <div className={`md:hidden px-8 py-2 border-b flex justify-center ${theme === 'cute' ? 'bg-white/40 border-pink-50' : 'bg-white/40 dark:bg-gray-900/40 border-gray-200 dark:border-gray-800'}`}>
+             <DateRangeChip start={apiData.dateRange?.start} end={apiData.dateRange?.end} theme={theme} />
+        </div>
+
         <div className="w-full px-8 py-8">
           <div className="flex flex-col xl:flex-row justify-between mb-6 gap-6 items-center">
              <div className="min-w-[200px]">
-                <h2 className="text-3xl font-bold">Overview</h2>
+                {/* CHANGED: Hide "Overview" text on mobile */}
+                <h2 className="text-3xl font-bold hidden md:block">Overview</h2>
                 {/* CHANGED: Hide Combined Performance text on mobile */}
                 <p className={`text-sm mt-1 hidden md:block ${theme === 'cute' ? 'text-gray-400' : 'text-gray-500'}`}>Combined Performance</p>
              </div>
