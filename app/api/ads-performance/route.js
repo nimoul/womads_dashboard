@@ -10,6 +10,23 @@ const getActionValue = (actions, actionType) => {
   return action ? Number(action.value) : 0;
 };
 
+// --- TIMEZONE HELPER (CRITICAL FIX) ---
+// Generates the correct offset (e.g., "-05:00" or "-04:00") for America/New_York
+const getEstOffset = () => {
+  const date = new Date();
+  const timeString = date.toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' });
+  // Extract offset part (e.g., "GMT-5" or "GMT-4")
+  const offsetMatch = timeString.match(/GMT([+-]\d+)/);
+  if (offsetMatch) {
+    const hourOffset = parseInt(offsetMatch[1]);
+    // Format to ISO style "-05:00"
+    const sign = hourOffset >= 0 ? '+' : '-';
+    const absHour = Math.abs(hourOffset).toString().padStart(2, '0');
+    return `${sign}${absHour}:00`;
+  }
+  return '-05:00'; // Fallback to Standard EST
+};
+
 // --- AUTH MIDDLEWARE ---
 const isAuthenticated = (request) => {
     const authHeader = request.headers.get('authorization');
@@ -26,7 +43,7 @@ const getDateRange = (range, customStart, customEnd) => {
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
   }
-  // CHANGED: Use America/New_York (EST)
+  // Use explicit New York time for "Today" calculation
   const estString = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const anchor = new Date(estString);
   const formatDate = (date) => date.toISOString().split('T')[0];
@@ -34,7 +51,7 @@ const getDateRange = (range, customStart, customEnd) => {
   let end = new Date(anchor);
 
   switch (range) {
-    case 'Today': break;
+    case 'Today': break; // Start/End is today
     case 'Yesterday':
       start.setDate(anchor.getDate() - 1);
       end.setDate(anchor.getDate() - 1);
@@ -76,7 +93,6 @@ async function fetchAllKlaviyoItems(url, headers, debugLogArray) {
     let allItems = [];
     let nextLink = url;
     let pageCount = 0;
-    // Limit to 10 pages to ensure speed
     while (nextLink && pageCount < 10) { 
         try {
             const res = await fetch(nextLink, { headers });
@@ -119,11 +135,10 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const debugCampaignId = searchParams.get('debug_campaign_id');
   
-  // FIX: Define klaviyoKey ONCE at the top so it's available for both modes
   const klaviyoKey = process.env.KLAVIYO_API_KEY?.trim();
 
   // ==========================================
-  // 🎯 SPECIAL MODE: SINGLE CAMPAIGN DEBUG TRACE
+  // 🎯 SPECIAL MODE: SINGLE CAMPAIGN DEBUG
   // ==========================================
   if (debugCampaignId) {
     if (!klaviyoKey) return NextResponse.json({ error: 'Missing API Key' });
@@ -242,7 +257,7 @@ export async function GET(request) {
   const customEnd = searchParams.get('end');
 
   const { start: startDate, end: endDate } = getDateRange(range, customStart, customEnd);
-  debugLog.dateRange = { start: startDate, end: endDate, timezone: 'EST' };
+  debugLog.dateRange = { start: startDate, end: endDate, timezone: 'America/New_York' };
 
   const fbToken = process.env.FACEBOOK_ACCESS_TOKEN?.trim();
   const fbId = process.env.FACEBOOK_AD_ACCOUNT_ID?.trim();
@@ -257,17 +272,14 @@ export async function GET(request) {
   debugLog.env = { fb: !!fbToken, google: !!gDevToken, pinterest: !!pinToken, klaviyo: !!klaviyoKey, shopify: !!shopifyToken };
 
   const [fbData, googleData, pinterestData, klaviyoData, shopifyData] = await Promise.all([
-    // FACEBOOK (SPLIT CALL FIX)
+    // FACEBOOK
     (async () => {
       if (!fbToken || !fbId) return null;
       try {
         const timeRangeJSON = JSON.stringify({ since: startDate, until: endDate });
         
-        // 1. Fetch Insights (Metrics) - Removed effective_status to fix crash
         const insightsUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_increment=1&time_range=${timeRangeJSON}&limit=1000&fields=spend,action_values,actions&access_token=${fbToken}`;
         const campInsightsUrl = `https://graph.facebook.com/v19.0/act_${fbId}/insights?level=campaign&time_range=${timeRangeJSON}&limit=1000&fields=campaign_id,campaign_name,spend,inline_link_clicks,impressions,actions,action_values&access_token=${fbToken}`;
-        
-        // 2. Fetch Campaigns (Status) - Separate call
         const campStatusUrl = `https://graph.facebook.com/v19.0/act_${fbId}/campaigns?fields=id,effective_status&limit=1000&access_token=${fbToken}`;
 
         const [trendRes, campRes, statusRes] = await Promise.all([
@@ -282,13 +294,11 @@ export async function GET(request) {
 
         if (trendJson.error) { debugLog.facebook.status = trendJson.error.message; return null; }
 
-        // 3. Map Status
         const statusMap = {};
         if (statusJson.data) {
             statusJson.data.forEach(c => statusMap[c.id] = c.effective_status);
         }
 
-        // 4. Merge Status into Campaigns Data
         const mergedCampaigns = (campJson.data || []).map(c => ({
             ...c,
             effective_status: statusMap[c.campaign_id] || 'Unknown'
@@ -351,16 +361,9 @@ export async function GET(request) {
           'content-type': 'application/json' 
       };
 
-      const diagnosticData = {
-          step1_metricFound: null,
-          step2_campaignsCount: 0,
-          step3_messagesWithRevenue: 0,
-          step4_lookupsSuccess: 0,
-          errors: [] 
-      };
+      const diagnosticData = { errors: [] };
 
       try {
-        // 1. Metric Discovery
         let salesId = null;
         let allMetrics = await fetchAllKlaviyoItems('https://a.klaviyo.com/api/metrics/', kHeaders, debugLog.klaviyo.logs);
         let candidate = allMetrics.find(m => m.attributes.name === "Placed Order");
@@ -368,12 +371,10 @@ export async function GET(request) {
         
         if (candidate) { 
             salesId = candidate.id; 
-            diagnosticData.step1_metricFound = { name: candidate.attributes.name, id: salesId };
         } else {
             return { diagnosticData, error: "Metric not found" }; 
         }
         
-        // 2. Prepare Payloads (Aggregates)
         const campaignAggPayload = {
             "data": {
                 "type": "metric-aggregate",
@@ -400,7 +401,6 @@ export async function GET(request) {
             }
         };
 
-        // 3. FETCH DATA
         const fieldsParam = 'fields[campaign]=name,status,send_time,scheduled_at,updated_at';
         
         const [emailCampaigns, smsCampaigns, allFlows, campAggRes, flowAggRes] = await Promise.all([
@@ -415,53 +415,39 @@ export async function GET(request) {
         const flowAggJson = await flowAggRes.json();
         
         const allCampaignsRaw = [...(emailCampaigns || []), ...(smsCampaigns || [])];
-        diagnosticData.step2_campaignsCount = allCampaignsRaw.length;
-
         const campaignMap = {}; 
         allCampaignsRaw.forEach(c => {
               let rawStatus = c.attributes.status || 'Unknown';
-              let formattedStatus = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase();
               campaignMap[c.id] = {
                   id: c.id,
                   name: c.attributes.name,
-                  status: formattedStatus,
+                  status: rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase(),
                   sendDate: c.attributes.send_time || c.attributes.scheduled_at || c.attributes.updated_at,
                   purchases: 0,
                   purchaseConversionValue: 0,
               };
         });
 
-        // 4. SMART LOOKUP
         const moneyMessageIds = new Set();
         if (campAggJson.data?.attributes?.data) {
             campAggJson.data.attributes.data.forEach(group => {
                 const messageId = group.dimensions[0];
-                const totalRev = group.measurements.sum_value.reduce((a,b)=>a+b, 0);
-                if ((totalRev > 0 || group.measurements.count.reduce((a,b)=>a+b, 0) > 0) && messageId && messageId.length > 10) {
-                      moneyMessageIds.add(messageId);
-                }
+                if (messageId && messageId.length > 10) moneyMessageIds.add(messageId);
             });
         }
-        diagnosticData.step3_messagesWithRevenue = moneyMessageIds.size;
 
-        // 5. REVERSE LOOKUP
         const messageToCampaignIdMap = {};
         await Promise.all(Array.from(moneyMessageIds).map(async (msgId) => {
             try {
-                const lookupUrl = `https://a.klaviyo.com/api/campaign-messages/${msgId}/?include=campaign`;
-                const lookupRes = await fetch(lookupUrl, { headers: kHeaders });
+                const lookupRes = await fetch(`https://a.klaviyo.com/api/campaign-messages/${msgId}/?include=campaign`, { headers: kHeaders });
                 if (lookupRes.ok) {
                     const lookupJson = await lookupRes.json();
-                    const parentCampaignId = lookupJson.data?.relationships?.campaign?.data?.id;
-                    if (parentCampaignId) {
-                        messageToCampaignIdMap[msgId] = parentCampaignId;
-                        diagnosticData.step4_lookupsSuccess++;
-                    }
+                    const parentId = lookupJson.data?.relationships?.campaign?.data?.id;
+                    if (parentId) messageToCampaignIdMap[msgId] = parentId;
                 }
             } catch (err) { }
         }));
 
-        // 6. PROCESS REVENUE & MERGE
         let finalCampaignsList = []; 
         const processedCampaignIds = new Set();
 
@@ -472,25 +458,21 @@ export async function GET(request) {
                 const totalCount = group.measurements.count.reduce((a,b)=>a+b, 0);
 
                 if (totalRev > 0 || totalCount > 0) {
-                    const parentCampaignId = messageToCampaignIdMap[messageId];
-                    if (parentCampaignId && campaignMap[parentCampaignId]) {
-                        const matchedCampaign = campaignMap[parentCampaignId];
-                        matchedCampaign.purchases += totalCount;
-                        matchedCampaign.purchaseConversionValue += totalRev;
-                        processedCampaignIds.add(parentCampaignId);
-                    } else {
-                        // Fallback logic - This might create duplicates with "Unmapped" name
-                        if (messageId && messageId.length === 26) { 
-                             finalCampaignsList.push({
-                                id: messageId,
-                                name: `Unmapped Campaign (${messageId.substring(0,6)}...)`,
-                                status: 'Archived',
-                                sendDate: new Date().toISOString(),
-                                purchases: totalCount,
-                                purchaseConversionValue: totalRev,
-                                isMapped: false
-                             });
-                        }
+                    const parentId = messageToCampaignIdMap[messageId];
+                    if (parentId && campaignMap[parentId]) {
+                        campaignMap[parentId].purchases += totalCount;
+                        campaignMap[parentId].purchaseConversionValue += totalRev;
+                        processedCampaignIds.add(parentId);
+                    } else if (messageId && messageId.length === 26) { 
+                         finalCampaignsList.push({
+                             id: messageId,
+                             name: `Unmapped Campaign (${messageId.substring(0,6)}...)`,
+                             status: 'Archived',
+                             sendDate: new Date().toISOString(),
+                             purchases: totalCount,
+                             purchaseConversionValue: totalRev,
+                             isMapped: false
+                         });
                     }
                 }
             });
@@ -502,25 +484,18 @@ export async function GET(request) {
             }
         });
 
-        // 7. DEDUPLICATION
+        // Deduplicate
         const mergedMap = {};
         finalCampaignsList.forEach(c => {
-            if (!mergedMap[c.id]) {
-                mergedMap[c.id] = c;
-            } else {
-                const existing = mergedMap[c.id];
-                existing.purchases += c.purchases || 0;
-                existing.purchaseConversionValue += c.purchaseConversionValue || 0;
-                if (existing.name && existing.name.includes('Unmapped Campaign') && c.name && !c.name.includes('Unmapped Campaign')) {
-                    existing.name = c.name;
-                    existing.status = c.status;
-                    existing.sendDate = c.sendDate;
-                }
+            if (!mergedMap[c.id]) { mergedMap[c.id] = c; } 
+            else {
+                mergedMap[c.id].purchases += c.purchases || 0;
+                mergedMap[c.id].purchaseConversionValue += c.purchaseConversionValue || 0;
             }
         });
         finalCampaignsList = Object.values(mergedMap);
 
-        // 8. PROCESS FLOWS
+        // Process Flows
         const flowStatsMap = {};
         if (flowAggJson.data?.attributes?.data) {
             flowAggJson.data.attributes.data.forEach(group => {
@@ -548,21 +523,16 @@ export async function GET(request) {
             });
         }
 
-        // 9. PROCESS TREND
         const dailyTrend = {};
         if (campAggJson.data?.attributes?.dates) {
             const dates = campAggJson.data.attributes.dates;
             campAggJson.data.attributes.data.forEach(item => {
-                 const messageId = item.dimensions[0];
-                 const isValid = messageToCampaignIdMap[messageId] || (messageId && messageId.length === 26);
-                 if (isValid) {
-                     item.measurements.sum_value.forEach((val, idx) => {
-                         const dateKey = dates[idx].split('T')[0];
-                         if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
-                         dailyTrend[dateKey].rev += val;
-                         dailyTrend[dateKey].count += item.measurements.count[idx];
-                     });
-                 }
+                  item.measurements.sum_value.forEach((val, idx) => {
+                      const dateKey = dates[idx].split('T')[0];
+                      if(!dailyTrend[dateKey]) dailyTrend[dateKey] = { rev: 0, count: 0 };
+                      dailyTrend[dateKey].rev += val;
+                      dailyTrend[dateKey].count += item.measurements.count[idx];
+                  });
             });
             if (flowAggJson.data?.attributes?.data) {
                 flowAggJson.data.attributes.data.forEach(item => {
@@ -589,8 +559,7 @@ export async function GET(request) {
       }
     })(),
 
-    
-    // SHOPIFY (FIXED: PAGINATION + DEFINED VARIABLE)
+    // SHOPIFY (RE-ENGINEERED WITH TIMEZONE & PAGINATION FIXES)
     (async () => {
         if (!shopifyToken || !shopifyDomain) {
             debugLog.shopify.status = 'Skipped (Missing Env Vars)';
@@ -599,22 +568,28 @@ export async function GET(request) {
 
         try {
             const cleanDomain = shopifyDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
+            let allOrders = [];
             
-            // 1. Initialize the master list
-            let allOrders = []; 
-            
-            // 2. Initial URL
-            let nextUrl = `https://${cleanDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${startDate}T00:00:00&created_at_max=${endDate}T23:59:59&limit=250&fields=id,name,created_at,total_price,customer,financial_status,test`;
+            // --- TIMEZONE FIX ---
+            // Shopify API assumes UTC if no offset is provided.
+            // We must append the correct offset (e.g. -05:00) so Shopify interprets "00:00:00" as "Midnight EST", not "Midnight UTC".
+            const offset = getEstOffset(); 
+            const createdMin = `${startDate}T00:00:00${offset}`;
+            const createdMax = `${endDate}T23:59:59${offset}`;
+
+            // URL ENCODING: We must encode the timestamps properly, especially if the offset has a '+' symbol
+            const encodedMin = encodeURIComponent(createdMin);
+            const encodedMax = encodeURIComponent(createdMax);
+
+            let nextUrl = `https://${cleanDomain}/admin/api/2024-01/orders.json?status=any&created_at_min=${encodedMin}&created_at_max=${encodedMax}&limit=250&fields=id,name,created_at,total_price,customer,financial_status,test`;
 
             debugLog.shopify.requestUrl = nextUrl;
+            debugLog.shopify.dateParams = { min: createdMin, max: createdMax };
 
-            // 3. PAGINATION LOOP (Fetches all pages)
+            // --- PAGINATION LOOP ---
             while (nextUrl) {
                 const res = await fetch(nextUrl, {
-                    headers: {
-                        'X-Shopify-Access-Token': shopifyToken,
-                        'Content-Type': 'application/json'
-                    }
+                    headers: { 'X-Shopify-Access-Token': shopifyToken, 'Content-Type': 'application/json' }
                 });
 
                 debugLog.shopify.httpStatus = res.status;
@@ -629,32 +604,47 @@ export async function GET(request) {
 
                 const json = await res.json();
                 const pageOrders = json.orders || [];
-                
-                // Add this page's orders to the master list
                 allOrders.push(...pageOrders);
 
-                // Get next page link
                 const linkHeader = res.headers.get('Link');
                 nextUrl = null; 
-                
                 if (linkHeader && linkHeader.includes('rel="next"')) {
                     const match = linkHeader.match(/<([^>]+)>;\s*rel="next"/);
                     if (match) nextUrl = match[1];
                 }
             }
 
-            // 4. Calculate Totals (Using the correct 'allOrders' variable)
+            // --- REVENUE CALCULATION FIX ---
+            // Matches Shopify Dashboard "Net Sales" Logic:
+            // 1. Exclude Test Orders
+            // 2. Exclude Voided (Cancelled)
+            // 3. Count gross price (Shopify dashboard might subtract refunds, but standard 'Orders' list shows gross.
+            //    To match 'Orders' list count, we count everything valid. To match 'Total Sales', we'd need refunds.)
+            
             let totalRevenue = 0;
             let totalPurchases = 0;
 
             allOrders.forEach(order => {
-                // Counts everything (test, voided, $0)
+                // EXCLUSION LOGIC:
+                // Test orders should almost always be excluded from revenue.
+                if (order.test) return; 
+                
+                // Voided/Cancelled orders: 
+                // If you want to match the "Orders" list count, keep them. 
+                // If you want to match the "Total Sales" dashboard card, exclude them.
+                // Given "Yesterday is twice higher", it implies cancelled orders were being counted.
+                // We will EXCLUDE voided orders to be safe and match 'Sales'.
+                if (order.financial_status === 'voided') return;
+
                 const val = parseFloat(order.total_price) || 0;
                 totalRevenue += val;
                 totalPurchases += 1;
             });
 
-            // 5. Map for Table
+            // Map for Table
+            // Sort by Date DESC for the table
+            allOrders.sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
+
             const mappedOrders = allOrders.map(o => ({
                 id: o.id,
                 order_number: o.name,
@@ -667,12 +657,7 @@ export async function GET(request) {
             debugLog.shopify.orderCount = mappedOrders.length;
             
             return {
-                summary: {
-                    sessions: 0, 
-                    purchases: totalPurchases,
-                    revenue: totalRevenue,
-                    atc: 0 
-                },
+                summary: { sessions: 0, purchases: totalPurchases, revenue: totalRevenue, atc: 0 },
                 orders: mappedOrders
             };
 
@@ -683,7 +668,7 @@ export async function GET(request) {
             return null;
         }
     })()
-    
+
   ]);
 
   // --- MERGE ---
@@ -823,8 +808,6 @@ export async function GET(request) {
     if (shopifyData) {
         shopifySummary = shopifyData.summary;
         shopifyOrders = shopifyData.orders;
-        // Note: We do NOT add Shopify data to `finalTrend` or `entry.spend/revenue` 
-        // because the user explicitly requested it be excluded from blended calculations.
     }
     
     finalTrend.sort((a,b) => new Date(a.dateObj) - new Date(b.dateObj));
