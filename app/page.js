@@ -12,7 +12,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown, ShoppingBag, MousePointer, ChevronLeft, ChevronRight, User
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown, ShoppingBag, MousePointer, ChevronLeft, ChevronRight, User, Eye, Package
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -54,6 +54,156 @@ const getCompareLabel = (range) => {
 }
 
 // --- COMPONENTS ---
+
+const ShopifySpecialCard = ({ data, theme, timeLabel }) => {
+    const [isOpen, setIsOpen] = useState(false); // Collapsed by default on mobile
+    
+    if (!data) return null;
+
+    return (
+        <div className={`w-full rounded-3xl shadow-lg border overflow-hidden mb-8 transition-all
+            ${theme === 'cute' ? 'border-pink-200' : 'border-gray-700'}
+        `}>
+            {/* Header / Clickable Area for Mobile */}
+            <div 
+                onClick={() => setIsOpen(!isOpen)}
+                className={`p-6 cursor-pointer md:cursor-default flex justify-between items-center
+                    bg-gradient-to-r from-[#2E1065] to-[#4C1D95] text-white
+                `}
+            >
+                <div className="flex items-center gap-3">
+                    <div className="p-2 bg-white/20 rounded-xl backdrop-blur-sm">
+                        <ShoppingBag className="w-6 h-6 text-white" />
+                    </div>
+                    <div>
+                        <h3 className="font-bold text-lg leading-tight">Shopify Live Snapshot</h3>
+                        <p className="text-xs text-purple-200 font-mono mt-1 opacity-80 uppercase tracking-widest">{timeLabel}</p>
+                    </div>
+                </div>
+                {/* Mobile Chevron */}
+                <div className="md:hidden">
+                    {isOpen ? <ChevronUp className="w-6 h-6 text-purple-200" /> : <ChevronDown className="w-6 h-6 text-purple-200" />}
+                </div>
+            </div>
+
+            {/* Content Area - Hidden on mobile unless open, always visible on Desktop */}
+            <div className={`${isOpen ? 'block' : 'hidden'} md:block bg-[#1e1b4b] text-white p-6 md:p-8`}>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-8 divide-y md:divide-y-0 md:divide-x divide-purple-800/50">
+                    
+                    {/* 1. SESSIONS */}
+                    <div className="flex flex-col items-center justify-center text-center pb-6 md:pb-0">
+                        <div className="flex items-center gap-2 mb-2 text-purple-300 text-sm font-bold uppercase tracking-wider">
+                            <Eye className="w-4 h-4" /> Total Sessions
+                        </div>
+                        <div className="text-4xl font-bold text-white mb-1 tracking-tight">
+                            {formatNumber(data.sessions)}
+                        </div>
+                        <div className="text-xs text-purple-400">Store Traffic</div>
+                    </div>
+
+                    {/* 2. PURCHASES (Highlighted) */}
+                    <div className="flex flex-col items-center justify-center text-center py-6 md:py-0">
+                        <div className="flex items-center gap-2 mb-2 text-emerald-400 text-sm font-bold uppercase tracking-wider">
+                            <Package className="w-4 h-4" /> Total Purchases
+                        </div>
+                        <div className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-b from-white to-gray-400 mb-1 tracking-tight">
+                            {formatNumber(data.purchases)}
+                        </div>
+                        <div className="text-sm font-mono text-emerald-400 font-bold bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
+                            {formatCurrency(data.revenue)} Revenue
+                        </div>
+                    </div>
+
+                    {/* 3. ADD TO CARTS */}
+                    <div className="flex flex-col items-center justify-center text-center pt-6 md:pt-0">
+                        <div className="flex items-center gap-2 mb-2 text-pink-300 text-sm font-bold uppercase tracking-wider">
+                            <ShoppingCart className="w-4 h-4" /> Add To Carts
+                        </div>
+                        <div className="text-4xl font-bold text-white mb-1 tracking-tight">
+                            {formatNumber(data.atc)}
+                        </div>
+                        <div className="text-xs text-purple-400">High Intent Actions</div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    );
+};
+
+const ShopifyOrdersTable = ({ orders, theme }) => {
+    const [currentPage, setCurrentPage] = useState(1);
+    const ITEMS_PER_PAGE = 10;
+    const MAX_PAGES = 3;
+    
+    if (!orders || orders.length === 0) return <div className="p-6 text-gray-400 text-sm">No recent orders found.</div>;
+
+    // Sort Latest to Oldest (Usually API returns this way, but we enforce)
+    const sortedOrders = [...orders].sort((a, b) => new Date(b.date) - new Date(a.date));
+    
+    // Pagination Logic
+    const totalItems = Math.min(sortedOrders.length, ITEMS_PER_PAGE * MAX_PAGES);
+    const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
+    
+    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+    const currentOrders = sortedOrders.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+
+    const handleNext = () => { if (currentPage < totalPages) setCurrentPage(p => p + 1); };
+    const handlePrev = () => { if (currentPage > 1) setCurrentPage(p => p - 1); };
+
+    return (
+        <div>
+            <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[600px]">
+                    <thead>
+                        <tr className={`border-b text-xs uppercase tracking-wide
+                            ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
+                        `}>
+                            <th className="py-3 pl-4 font-bold">Order #</th>
+                            <th className="py-3 text-left font-bold">Date & Time</th>
+                            <th className="py-3 text-left font-bold">Customer</th>
+                            <th className="py-3 pr-4 text-right font-bold">Value</th>
+                        </tr>
+                    </thead>
+                    <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
+                        {currentOrders.map((order) => (
+                            <tr key={order.id} className={`border-b transition-colors
+                                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
+                            `}>
+                                <td className="py-4 pl-4 font-bold font-mono text-emerald-600">{order.order_number}</td>
+                                <td className="py-4 text-xs">
+                                    <div className="font-semibold">{new Date(order.date).toLocaleDateString()}</div>
+                                    <div className="text-gray-400">{new Date(order.date).toLocaleTimeString()}</div>
+                                </td>
+                                <td className="py-4 flex items-center gap-2">
+                                   <div className={`p-1 rounded-full ${theme === 'cute' ? 'bg-pink-100 text-pink-500' : 'bg-gray-100 text-gray-500'}`}>
+                                      <User className="w-3 h-3" />
+                                   </div>
+                                   {order.customer || 'Guest'}
+                                </td>
+                                <td className="py-4 pr-4 text-right font-bold tabular-nums">
+                                    {formatCurrency(order.total_price)}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            
+            {/* Pagination Controls */}
+            {totalPages > 1 && (
+                <div className="flex justify-between items-center p-4 border-t border-gray-100 dark:border-gray-700">
+                    <span className="text-xs text-gray-400">Showing {startIndex + 1}-{Math.min(startIndex + ITEMS_PER_PAGE, totalItems)} of {totalItems}</span>
+                    <div className="flex gap-2">
+                        <button onClick={handlePrev} disabled={currentPage === 1} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"><ChevronLeft className="w-5 h-5" /></button>
+                        <span className="px-2 py-1 text-xs font-bold bg-gray-100 dark:bg-gray-800 rounded">{currentPage} / {totalPages}</span>
+                        <button onClick={handleNext} disabled={currentPage === totalPages} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"><ChevronRight className="w-5 h-5" /></button>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
 
 const ApiInspector = ({ title, request, response, theme, isError }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -415,80 +565,6 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, colorClass, t
         </div>
     </div>
 );
-
-const ShopifyOrdersTable = ({ orders, theme }) => {
-    const [currentPage, setCurrentPage] = useState(1);
-    const ITEMS_PER_PAGE = 10;
-    const MAX_PAGES = 3;
-    
-    if (!orders || orders.length === 0) return <div className="p-6 text-gray-400 text-sm">No recent orders found.</div>;
-
-    // Sort Latest to Oldest (Usually API returns this way, but we enforce)
-    const sortedOrders = [...orders].sort((a, b) => new Date(b.date) - new Date(a.date));
-    
-    // Pagination Logic
-    const totalItems = Math.min(sortedOrders.length, ITEMS_PER_PAGE * MAX_PAGES);
-    const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
-    
-    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-    const currentOrders = sortedOrders.slice(startIndex, startIndex + ITEMS_PER_PAGE);
-
-    const handleNext = () => { if (currentPage < totalPages) setCurrentPage(p => p + 1); };
-    const handlePrev = () => { if (currentPage > 1) setCurrentPage(p => p - 1); };
-
-    return (
-        <div>
-            <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[600px]">
-                    <thead>
-                        <tr className={`border-b text-xs uppercase tracking-wide
-                            ${theme === 'cute' ? 'border-pink-100 bg-pink-50/30 text-gray-500' : 'border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50 text-gray-500'}
-                        `}>
-                            <th className="py-3 pl-4 font-bold">Order #</th>
-                            <th className="py-3 text-left font-bold">Date & Time</th>
-                            <th className="py-3 text-left font-bold">Customer</th>
-                            <th className="py-3 pr-4 text-right font-bold">Value</th>
-                        </tr>
-                    </thead>
-                    <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
-                        {currentOrders.map((order) => (
-                            <tr key={order.id} className={`border-b transition-colors
-                                ${theme === 'cute' ? 'border-pink-50 hover:bg-pink-50/30' : 'border-gray-100 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/50'}
-                            `}>
-                                <td className="py-4 pl-4 font-bold font-mono text-emerald-600">{order.order_number}</td>
-                                <td className="py-4 text-xs">
-                                    <div className="font-semibold">{new Date(order.date).toLocaleDateString()}</div>
-                                    <div className="text-gray-400">{new Date(order.date).toLocaleTimeString()}</div>
-                                </td>
-                                <td className="py-4 flex items-center gap-2">
-                                   <div className={`p-1 rounded-full ${theme === 'cute' ? 'bg-pink-100 text-pink-500' : 'bg-gray-100 text-gray-500'}`}>
-                                      <User className="w-3 h-3" />
-                                   </div>
-                                   {order.customer || 'Guest'}
-                                </td>
-                                <td className="py-4 pr-4 text-right font-bold tabular-nums">
-                                    {formatCurrency(order.total_price)}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-            
-            {/* Pagination Controls */}
-            {totalPages > 1 && (
-                <div className="flex justify-between items-center p-4 border-t border-gray-100 dark:border-gray-700">
-                    <span className="text-xs text-gray-400">Showing {startIndex + 1}-{Math.min(startIndex + ITEMS_PER_PAGE, totalItems)} of {totalItems}</span>
-                    <div className="flex gap-2">
-                        <button onClick={handlePrev} disabled={currentPage === 1} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"><ChevronLeft className="w-5 h-5" /></button>
-                        <span className="px-2 py-1 text-xs font-bold bg-gray-100 dark:bg-gray-800 rounded">{currentPage} / {totalPages}</span>
-                        <button onClick={handleNext} disabled={currentPage === totalPages} className="p-1 rounded hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"><ChevronRight className="w-5 h-5" /></button>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
-};
 
 const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   const [sortConfig, setSortConfig] = useState({ key: '', direction: '' });
@@ -1027,48 +1103,6 @@ export default function Home() {
              <div className="h-[600px] flex flex-col items-center justify-center text-gray-400"><Loader2 className="w-10 h-10 animate-spin mb-4" /><p>Fetching Data...</p></div>
           ) : (
             <>
-              {/* === SHOPIFY SPECIFIC SECTION (TOP) === */}
-              {apiData.shopify && (
-                  <div className="mb-8">
-                      <div className="flex items-center gap-2 mb-4">
-                          <ShoppingBag className={`w-5 h-5 ${theme === 'cute' ? 'text-emerald-500' : 'text-emerald-500'}`} />
-                          <h3 className="font-bold text-gray-500 uppercase tracking-wider text-xs">Shopify Sales Overview</h3>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
-                          <MetricCard 
-                              title="Total Sessions" 
-                              value={formatNumber(apiData.shopify.summary.sessions)} 
-                              isPositive={true} 
-                              icon={MousePointer} 
-                              subValue="Traffic" 
-                              timeLabel={getTimeLabel(timeRange)} 
-                              compareLabel="from Shopify"
-                              theme={theme} 
-                          />
-                          <MetricCard 
-                              title="Total Purchases" 
-                              value={formatNumber(apiData.shopify.summary.purchases)} 
-                              isPositive={true} 
-                              icon={ShoppingBag} 
-                              subValue={`Rev: ${formatCurrency(apiData.shopify.summary.revenue)}`}
-                              timeLabel={getTimeLabel(timeRange)} 
-                              compareLabel="> $0 Value"
-                              theme={theme} 
-                          />
-                          <MetricCard 
-                              title="Add To Carts" 
-                              value={formatNumber(apiData.shopify.summary.atc)} 
-                              isPositive={true} 
-                              icon={ShoppingCart} 
-                              subValue="Intent" 
-                              timeLabel={getTimeLabel(timeRange)} 
-                              compareLabel="Events"
-                              theme={theme} 
-                          />
-                      </div>
-                  </div>
-              )}
-
               {/* MAIN METRIC CARDS (BLENDED - NO SHOPIFY) */}
               <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-8">
                 <MetricCard title="Total Spend" value={formatCurrency(totals.spend)} change={totals.spendGrowth} isPositive={true} icon={DollarSign} subValue="Ad Spend" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
@@ -1085,6 +1119,15 @@ export default function Home() {
                   <PlatformSummaryCard title="Klaviyo Campaigns" revenue={platformTotals.klaviyoCampaigns.revenue} orders={platformTotals.klaviyoCampaigns.orders} icon={Mail} colorClass="bg-teal-500" theme={theme} />
                   <PlatformSummaryCard title="Klaviyo Flows" revenue={platformTotals.klaviyoFlows.revenue} orders={platformTotals.klaviyoFlows.orders} icon={Activity} colorClass="bg-green-500" theme={theme} />
               </div>
+
+              {/* === NEW: SHOPIFY SPECIAL SUMMARY CARD (BETWEEN CARDS AND GRAPH) === */}
+              {apiData.shopify && (
+                  <ShopifySpecialCard 
+                    data={apiData.shopify.summary} 
+                    theme={theme} 
+                    timeLabel={getTimeLabel(timeRange)} 
+                  />
+              )}
 
               <div className="grid grid-cols-1 mb-10">
                 <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
@@ -1138,7 +1181,7 @@ export default function Home() {
               {/* GRID: AD PLATFORMS & SHOPIFY ORDERS TABLE */}
               <div className="grid grid-cols-1 gap-8 mb-8">
                   
-                  {/* === NEW: SHOPIFY ORDERS TABLE (ABOVE FACEBOOK) === */}
+                  {/* === NEW: SHOPIFY ORDERS TABLE (UNDER GRAPH, ABOVE FACEBOOK) === */}
                   {apiData.shopify && apiData.shopify.orders && apiData.shopify.orders.length > 0 && (
                       <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                         <div className="flex items-center space-x-2 mb-6">
