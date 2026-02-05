@@ -1,10 +1,7 @@
-// NOTE: Uncomment these imports in your local/production environment.
-// They are commented out here to prevent preview errors in this web container.
-// import './globals.css'
-// import { Inter } from 'next/font/google'
+import './globals.css'
+import { Inter } from 'next/font/google'
 
-// const inter = Inter({ subsets: ['latin'] })
-const inter = { className: 'font-sans' } // Fallback for preview
+const inter = Inter({ subsets: ['latin'] })
 
 export const metadata = {
   title: 'Womads',
