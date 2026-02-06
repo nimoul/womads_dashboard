@@ -339,23 +339,26 @@ export async function GET(request) {
       } catch (e) { debugLog.google.status = e.message; return null; }
     })(),
 
-    // PINTEREST
-    (async () => {
-      if (!pinToken || !pinAdAccountId) return null;
-      try {
-        const baseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/analytics`;
-        const params = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_VALUE_IN_MICRO_DOLLAR', granularity: 'DAY' });
-        const res = await fetch(`${baseUrl}?${params.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
-        const json = await res.json();
-        if (json.code) { debugLog.pinterest.status = json.message; return null; }
-        const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
-        const campParams = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_VALUE_IN_MICRO_DOLLAR', granularity: 'TOTAL' });
-        const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
-        const campJson = await campRes.json();
-        debugLog.pinterest.status = 'Success';
-        return { trend: json || [], campaigns: campJson || [] };
-      } catch (e) { debugLog.pinterest.status = e.message; return null; }
-    })(),
+  // PINTEREST
+    (async () => {
+      if (!pinToken || !pinAdAccountId) return null;
+      try {
+        const baseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/analytics`;
+        // FIX: Changed TOTAL_VALUE_IN_MICRO_DOLLAR to TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR
+        const params = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', granularity: 'DAY' });
+        const res = await fetch(`${baseUrl}?${params.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
+        const json = await res.json();
+        if (json.code) { debugLog.pinterest.status = json.message; return null; }
+        
+        const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
+        // FIX: Changed TOTAL_VALUE_IN_MICRO_DOLLAR to TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR
+        const campParams = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', granularity: 'TOTAL' });
+        const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
+        const campJson = await campRes.json();
+        debugLog.pinterest.status = 'Success';
+        return { trend: json || [], campaigns: campJson || [] };
+      } catch (e) { debugLog.pinterest.status = e.message; return null; }
+    })(),
 
     // KLAVIYO
     (async () => {
@@ -842,34 +845,36 @@ export async function GET(request) {
         });
     }
 
-    if (pinterestData) {
-        pinterestData.trend.forEach(row => {
-            const entry = getOrInitDate(row.DATE);
-            const s = row.SPEND_IN_MICRO_DOLLAR / 1000000;
-            const r = row.TOTAL_VALUE_IN_MICRO_DOLLAR / 1000000;
-            const c = row.TOTAL_CONVERSIONS;
-            entry.pinterest = { spend: s, revenue: r, conversions: c };
-            entry.spend += s; entry.revenue += r; entry.conversions += c;
-        });
-        pinterestCampaigns = pinterestData.campaigns.map(row => {
-            const spend = row.SPEND_IN_MICRO_DOLLAR / 1000000;
-            const purchases = row.TOTAL_CONVERSIONS;
-            const rev = row.TOTAL_VALUE_IN_MICRO_DOLLAR / 1000000;
-            
-            return {
-                id: row.CAMPAIGN_ID, name: row.CAMPAIGN_NAME, 
-                status: row.CAMPAIGN_STATUS || 'Active', 
-                amountSpent: spend, 
-                ctr: row.TOTAL_IMPRESSION ? ((row.TOTAL_CLICKTHROUGH/row.TOTAL_IMPRESSION)*100).toFixed(2) : 0,
-                addToCarts: 0, 
-                costPerAddToCart: 0,
-                purchases: purchases, 
-                costPerResult: purchases > 0 ? (spend / purchases) : 0,
-                purchaseConversionValue: rev,
-                purchaseRoas: spend > 0 ? (rev/spend).toFixed(2) : 0
-            };
-        });
-    }
+    if (pinterestData) {
+        pinterestData.trend.forEach(row => {
+            const entry = getOrInitDate(row.DATE);
+            const s = row.SPEND_IN_MICRO_DOLLAR / 1000000;
+            // FIX: Read from the new key TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR
+            const r = row.TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR / 1000000;
+            const c = row.TOTAL_CONVERSIONS;
+            entry.pinterest = { spend: s, revenue: r, conversions: c };
+            entry.spend += s; entry.revenue += r; entry.conversions += c;
+        });
+        pinterestCampaigns = pinterestData.campaigns.map(row => {
+            const spend = row.SPEND_IN_MICRO_DOLLAR / 1000000;
+            const purchases = row.TOTAL_CONVERSIONS;
+            // FIX: Read from the new key TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR
+            const rev = row.TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR / 1000000;
+            
+            return {
+                id: row.CAMPAIGN_ID, name: row.CAMPAIGN_NAME, 
+                status: row.CAMPAIGN_STATUS || 'Active', 
+                amountSpent: spend, 
+                ctr: row.TOTAL_IMPRESSION ? ((row.TOTAL_CLICKTHROUGH/row.TOTAL_IMPRESSION)*100).toFixed(2) : 0,
+                addToCarts: 0, 
+                costPerAddToCart: 0,
+                purchases: purchases, 
+                costPerResult: purchases > 0 ? (spend / purchases) : 0,
+                purchaseConversionValue: rev,
+                purchaseRoas: spend > 0 ? (rev/spend).toFixed(2) : 0
+            };
+        });
+    }
 
     if (klaviyoData && klaviyoData.trend) {
         klaviyoCampaigns = klaviyoData.campaigns || [];
