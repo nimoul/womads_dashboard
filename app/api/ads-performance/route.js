@@ -339,24 +339,34 @@ export async function GET(request) {
       } catch (e) { debugLog.google.status = e.message; return null; }
     })(),
 
-  // PINTEREST
+// PINTEREST
     (async () => {
       if (!pinToken || !pinAdAccountId) return null;
       try {
         const baseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/analytics`;
-        // FIX: Changed TOTAL_VALUE_IN_MICRO_DOLLAR to TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR
         const params = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', granularity: 'DAY' });
+        
         const res = await fetch(`${baseUrl}?${params.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
         const json = await res.json();
-        if (json.code) { debugLog.pinterest.status = json.message; return null; }
+        
+        // Safety check: Ensure trend data is valid
+        if (json.code || json.message || !Array.isArray(json)) { 
+            debugLog.pinterest.status = json.message || 'API Error (Trend)'; 
+            return null; 
+        }
         
         const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
-        // FIX: Changed TOTAL_VALUE_IN_MICRO_DOLLAR to TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR
         const campParams = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', granularity: 'TOTAL' });
+        
         const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
         const campJson = await campRes.json();
+
+        // --- CRITICAL FIX: Ensure campaigns is an array before returning ---
+        // If API returns an error object, fallback to empty array so .map() doesn't crash
+        const validCampaigns = Array.isArray(campJson) ? campJson : [];
+
         debugLog.pinterest.status = 'Success';
-        return { trend: json || [], campaigns: campJson || [] };
+        return { trend: json || [], campaigns: validCampaigns };
       } catch (e) { debugLog.pinterest.status = e.message; return null; }
     })(),
 
