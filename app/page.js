@@ -1215,10 +1215,23 @@ export default function Home() {
       try {
         let url = `/api/ads-performance?range=${timeRange}`;
         if (timeRange === 'Custom' && customStart && customEnd) url += `&start=${customStart}&end=${customEnd}`;
+        
         const response = await fetch(url, { headers: { 'Authorization': `Bearer ${authToken}` } });
+        
         if (response.status === 401) { setIsAuthenticated(false); localStorage.removeItem('dashboard_token'); return; }
+        
         const data = await response.json();
-        setApiData(data);
+
+        // --- FIX STARTS HERE ---
+        // Only update state if the backend returned the correct structure
+        if (data && data.campaigns && data.trend) {
+            setApiData(data);
+        } else {
+            console.error("API Error or Invalid Structure:", data);
+            // Optional: You could set an error state here to show a UI message
+        }
+        // --- FIX ENDS HERE ---
+
       } catch (error) { console.error(error); } 
       finally { setLoading(false); }
     };
@@ -1248,17 +1261,17 @@ export default function Home() {
       setToggles(prev => ({ ...prev, [p]: !prev[p] }));
   };
 
-  // Process data based on toggles for Graph (SHOPIFY EXCLUDED)
+// Process data based on toggles for Graph (SHOPIFY EXCLUDED)
   const processedData = useMemo(() => {
     if (!apiData.trend) return [];
     return apiData.trend.map(day => {
       let s = 0, r = 0, c = 0;
       
-      // Sum up toggled platforms
-      if (toggles.facebook) { s += day.facebook.spend; r += day.facebook.revenue; c += day.facebook.conversions; }
-      if (toggles.google) { s += day.google.spend; r += day.google.revenue; c += day.google.conversions; }
-      if (toggles.pinterest) { s += day.pinterest.spend; r += day.pinterest.revenue; c += day.pinterest.conversions; }
-      if (toggles.klaviyo) { r += day.klaviyo.revenue; c += day.klaviyo.conversions; }
+      // --- FIX: Add Optional Chaining (?.) ---
+      if (toggles.facebook) { s += day.facebook?.spend || 0; r += day.facebook?.revenue || 0; c += day.facebook?.conversions || 0; }
+      if (toggles.google) { s += day.google?.spend || 0; r += day.google?.revenue || 0; c += day.google?.conversions || 0; }
+      if (toggles.pinterest) { s += day.pinterest?.spend || 0; r += day.pinterest?.revenue || 0; c += day.pinterest?.conversions || 0; }
+      if (toggles.klaviyo) { r += day.klaviyo?.revenue || 0; c += day.klaviyo?.conversions || 0; }
 
       // Blended ROAS for graph point: (Total Rev / Total Spend)
       const roas = s > 0 ? (r / s).toFixed(2) : 0;
@@ -1277,37 +1290,40 @@ export default function Home() {
           klaviyoFlows: { revenue: 0, orders: 0, spend: 0 }
       };
 
-      if (apiData.campaigns.facebook) {
-          apiData.campaigns.facebook.forEach(c => { 
-             sums.facebook.revenue += c.purchaseConversionValue; 
-             sums.facebook.orders += c.purchases;
-             sums.facebook.spend += c.amountSpent;
+      // --- FIX: Add Safety Fallback ({}) ---
+      const campaigns = apiData.campaigns || {}; 
+
+      if (campaigns.facebook) {
+          campaigns.facebook.forEach(c => { 
+             sums.facebook.revenue += c.purchaseConversionValue || 0; 
+             sums.facebook.orders += c.purchases || 0;
+             sums.facebook.spend += c.amountSpent || 0;
           });
       }
-      if (apiData.campaigns.google) {
-          apiData.campaigns.google.forEach(c => { 
-             sums.google.revenue += c.purchaseConversionValue; 
-             sums.google.orders += c.purchases;
-             sums.google.spend += c.amountSpent;
+      if (campaigns.google) {
+          campaigns.google.forEach(c => { 
+             sums.google.revenue += c.purchaseConversionValue || 0; 
+             sums.google.orders += c.purchases || 0;
+             sums.google.spend += c.amountSpent || 0;
           });
       }
-      if (apiData.campaigns.pinterest) {
-          apiData.campaigns.pinterest.forEach(c => { 
-             sums.pinterest.revenue += c.purchaseConversionValue; 
-             sums.pinterest.orders += c.purchases;
-             sums.pinterest.spend += c.amountSpent;
+      if (campaigns.pinterest) {
+          campaigns.pinterest.forEach(c => { 
+             sums.pinterest.revenue += c.purchaseConversionValue || 0; 
+             sums.pinterest.orders += c.purchases || 0;
+             sums.pinterest.spend += c.amountSpent || 0;
           });
       }
-      if (apiData.campaigns.klaviyoCampaigns) {
-          apiData.campaigns.klaviyoCampaigns.forEach(c => { 
-             sums.klaviyoCampaigns.revenue += c.purchaseConversionValue; 
-             sums.klaviyoCampaigns.orders += c.purchases; 
+      if (campaigns.klaviyoCampaigns) {
+          campaigns.klaviyoCampaigns.forEach(c => { 
+             sums.klaviyoCampaigns.revenue += c.purchaseConversionValue || 0; 
+             sums.klaviyoCampaigns.orders += c.purchases || 0; 
           });
       }
-      if (apiData.campaigns.klaviyoFlows) {
-          apiData.campaigns.klaviyoFlows.forEach(c => { 
-             sums.klaviyoFlows.revenue += c.purchaseConversionValue; 
-             sums.klaviyoFlows.orders += c.purchases; 
+      if (campaigns.klaviyoFlows) {
+          campaigns.klaviyoFlows.forEach(c => { 
+             sums.klaviyoFlows.revenue += c.purchaseConversionValue || 0; 
+             sums.klaviyoFlows.orders += c.purchases || 0; 
           });
       }
       return sums;
