@@ -808,18 +808,32 @@ export async function GET(request) {
     })(),
 
 
-// 🔥 NEW: GRAPHQL FETCH FOR RETURNS & EXCHANGES (TAG-BASED + NATIVE)
+// 🔥 NEW: GRAPHQL FETCH FOR RETURNS & EXCHANGES (PAGINATED)
     (async () => {
         if (!shopifyToken || !shopifyDomain) return null;
         try {
             const cleanDomain = shopifyDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
             const graphqlUrl = `https://${cleanDomain}/admin/api/2024-07/graphql.json`;
 
-            // 1. QUERY FIX: Added specific tags from your screenshot (CORSO-EXCHANGE-ORDER, CREW-RETURN)
-            // Added wildcard '*' to catch variations
-            const query = `
+            let allOrders = [];
+            let hasNextPage = true;
+            let endCursor = null;
+            let safetyCounter = 0; // Prevent infinite loops
+
+            // LOOP TO FETCH ALL PAGES
+            while (hasNextPage && safetyCounter < 50) {
+                const query = `
                 {
-                  orders(first: 50, query: "updated_at:>=${startDate} AND updated_at:<=${endDate} AND (return_status:returned OR return_status:in_progress OR tag:'CORSO-EXCHANGE-ORDER' OR tag:'CREW-RETURN' OR tag:exchange OR tag:return)") {
+                  orders(
+                    first: 50, 
+                    after: ${endCursor ? `"${endCursor}"` : "null"}, 
+                    sortKey: UPDATED_AT, 
+                    query: "updated_at:>=${startDate} AND updated_at:<=${endDate} AND (return_status:returned OR return_status:in_progress OR tag:'CORSO-EXCHANGE-ORDER' OR tag:'CREW-RETURN' OR tag:exchange OR tag:return)"
+                  ) {
+                    pageInfo {
+                      hasNextPage
+                      endCursor
+                    }
                     edges {
                       node {
                         id
@@ -827,14 +841,12 @@ export async function GET(request) {
                         createdAt
                         tags
                         customer { displayName }
-                        # Get items for the "Exchange Orders"
-                        lineItems(first: 5) {
+                        lineItems(first: 10) {
                           nodes {
                             title
                             quantity
                           }
                         }
-                        # Keep native returns for standard orders
                         returns(first: 10) {
                           nodes {
                             id
@@ -851,35 +863,45 @@ export async function GET(request) {
                     }
                   }
                 }
-            `;
+                `;
 
-            const res = await fetch(graphqlUrl, {
-                method: 'POST',
-                headers: {
-                    'X-Shopify-Access-Token': shopifyToken,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ query })
-            });
+                const res = await fetch(graphqlUrl, {
+                    method: 'POST',
+                    headers: {
+                        'X-Shopify-Access-Token': shopifyToken,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ query })
+                });
 
-            const json = await res.json();
-            debugLog.returns.raw = json; // Keep for debug
+                const json = await res.json();
+                
+                if (json.errors) {
+                    debugLog.returns.status = `GraphQL Error: ${json.errors[0].message}`;
+                    break;
+                }
 
-            if (json.errors) {
-                debugLog.returns.status = `GraphQL Error: ${json.errors[0].message}`;
-                return { returns: [], exchanges: [] };
+                const edges = json.data?.orders?.edges || [];
+                allOrders = [...allOrders, ...edges];
+
+                // Update Pagination Flags
+                const pageInfo = json.data?.orders?.pageInfo;
+                hasNextPage = pageInfo?.hasNextPage || false;
+                endCursor = pageInfo?.endCursor || null;
+                safetyCounter++;
             }
 
-            const ordersWithReturns = json.data?.orders?.edges || [];
+            debugLog.returns.rawCount = allOrders.length; 
+
+            // PROCESS ALL FETCHED ORDERS
             let returnsList = [];
             let exchangesList = [];
 
-            ordersWithReturns.forEach(({ node: order }) => {
+            allOrders.forEach(({ node: order }) => {
                 const tags = order.tags || [];
                 const lowerTags = tags.map(t => t.toLowerCase());
                 
                 // --- STRATEGY 1: TAG-BASED DETECTION (For Corso/App Orders) ---
-                // We check for "exchange" in the tag text to capture CORSO-EXCHANGE-ORDER
                 if (lowerTags.some(t => t.includes('exchange'))) {
                     exchangesList.push({
                         id: order.id,
@@ -894,7 +916,6 @@ export async function GET(request) {
                     return; 
                 }
 
-                // We check for "return" in the tag text to capture CREW-RETURN
                 if (lowerTags.some(t => t.includes('return'))) {
                      returnsList.push({
                         id: order.id,
