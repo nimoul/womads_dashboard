@@ -53,7 +53,7 @@ const getCompareLabel = (range) => {
   return `vs prev ${range.toLowerCase()}`;
 }
 
-// --- ATTRIBUTION BRAIN ---
+// --- CHANGE 1: ATTRIBUTION PROGRESS BAR LOGIC ---
 const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
     // 1. Calculate Reality (Matched Attribution)
     const matchedStats = useMemo(() => {
@@ -114,58 +114,65 @@ const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
     const emailDisc = getDiscrepancy('klaviyo');
     const organicDisc = getDiscrepancy('organic');
 
-    const PlatformRow = ({ name, icon: Icon, colorClass, bgClass, matched, claimed, discrepancy, isOrganic }) => (
-        <div className={`flex flex-col md:flex-row items-start md:items-center justify-between p-3 rounded-xl mb-2 border ${theme === 'cute' ? 'bg-white border-pink-50' : 'bg-gray-900/50 border-gray-800'}`}>
-            <div className="flex items-center gap-3 mb-2 md:mb-0 w-full md:w-1/4">
-                <div className={`p-1.5 rounded-lg ${bgClass}`}>
-                    <Icon className={`w-4 h-4 ${colorClass}`} />
-                </div>
-                <div>
-                    <h4 className="font-bold text-xs">{name}</h4>
-                </div>
-            </div>
+    const PlatformRow = ({ name, icon: Icon, colorClass, bgClass, matched, claimed, discrepancy, isOrganic }) => {
+        // Logic for Progress Bar
+        const fillPercent = claimed > 0 ? Math.min((matched / claimed) * 100, 100) : 0;
+        const progressColor = matched >= claimed ? 'bg-emerald-500' : 'bg-blue-500';
 
-            {/* Reality vs Claim Bar */}
-            <div className="flex-1 w-full md:px-4 mb-2 md:mb-0">
-                <div className="flex justify-between text-[10px] mb-1 uppercase tracking-wider font-bold">
-                    <span className="text-emerald-500">Matched: {matched}</span>
-                    <span className="text-gray-400">{isOrganic ? 'Free Traffic' : `Claimed: ${claimed}`}</span>
+        return (
+            <div className={`flex flex-col md:flex-row items-start md:items-center justify-between p-3 rounded-xl mb-2 border ${theme === 'cute' ? 'bg-white border-pink-50' : 'bg-gray-900/50 border-gray-800'}`}>
+                <div className="flex items-center gap-3 mb-2 md:mb-0 w-full md:w-1/4">
+                    <div className={`p-1.5 rounded-lg ${bgClass}`}>
+                        <Icon className={`w-4 h-4 ${colorClass}`} />
+                    </div>
+                    <div>
+                        <h4 className="font-bold text-xs">{name}</h4>
+                    </div>
                 </div>
-                <div className="h-1.5 w-full bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden relative">
-                    {/* Claimed Base (Gray) */}
-                    {!isOrganic && <div className="absolute top-0 left-0 h-full bg-gray-300 dark:bg-gray-700 w-full"></div>}
-                    {/* Matched Reality (Color) */}
-                    <div 
-                        className={`absolute top-0 left-0 h-full ${bgClass.replace('/10','')} transition-all duration-1000`} 
-                        style={{ width: isOrganic ? '100%' : `${claimed > 0 ? Math.min((matched / claimed) * 100, 100) : 0}%` }}
-                    ></div>
-                </div>
-            </div>
 
-            {/* Verdict */}
-            <div className="w-full md:w-1/4 text-right">
-                {isOrganic ? (
-                     <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold bg-gray-100 text-gray-600 border-gray-200">
-                        <Leaf className="w-3 h-3" />
-                        Organic
+                {/* Reality vs Claim Bar */}
+                <div className="flex-1 w-full md:px-4 mb-2 md:mb-0">
+                    <div className="flex justify-between text-[10px] mb-1 uppercase tracking-wider font-bold">
+                        <span className={matched >= claimed ? "text-emerald-500" : "text-blue-500"}>Matched: {matched}</span>
+                        <span className="text-gray-400">{isOrganic ? 'Free Traffic' : `Claimed: ${claimed}`}</span>
                     </div>
-                ) : claimed > 0 ? (
-                    <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
-                        discrepancy.diff > 0 
-                        ? 'bg-amber-50 text-amber-600 border-amber-200' 
-                        : discrepancy.diff < 0 
-                            ? 'bg-blue-50 text-blue-600 border-blue-200' 
-                            : 'bg-emerald-50 text-emerald-600 border-emerald-200'
-                    }`}>
-                        {discrepancy.diff > 0 ? <AlertCircle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-                        {discrepancy.diff > 0 ? `+${discrepancy.percent}% Over` : discrepancy.diff < 0 ? `${discrepancy.percent}% Under` : '100% Match'}
+                    <div className="h-2 w-full bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden relative">
+                        {/* Claimed Base (Gray) - Not strictly needed if we just show empty space, but helps visualize "total claimed" capacity */}
+                        {!isOrganic && <div className="absolute top-0 left-0 h-full bg-transparent w-full"></div>}
+                        
+                        {/* Matched Reality (Color) */}
+                        <div 
+                            className={`absolute top-0 left-0 h-full ${isOrganic ? 'bg-emerald-500' : progressColor} transition-all duration-1000 rounded-full`} 
+                            style={{ width: isOrganic ? '100%' : `${fillPercent}%` }}
+                        ></div>
                     </div>
-                ) : (
-                    <span className="text-[10px] text-gray-400">No Ads Data</span>
-                )}
+                </div>
+
+                {/* Verdict */}
+                <div className="w-full md:w-1/4 text-right">
+                    {isOrganic ? (
+                         <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold bg-gray-100 text-gray-600 border-gray-200">
+                            <Leaf className="w-3 h-3" />
+                            Organic
+                        </div>
+                    ) : claimed > 0 ? (
+                        <div className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                            discrepancy.diff > 0 
+                            ? 'bg-amber-50 text-amber-600 border-amber-200' 
+                            : discrepancy.diff < 0 
+                                ? 'bg-blue-50 text-blue-600 border-blue-200' 
+                                : 'bg-emerald-50 text-emerald-600 border-emerald-200'
+                        }`}>
+                            {discrepancy.diff > 0 ? <AlertCircle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                            {discrepancy.diff > 0 ? `+${discrepancy.percent}% Over` : discrepancy.diff < 0 ? `${discrepancy.percent}% Under` : '100% Match'}
+                        </div>
+                    ) : (
+                        <span className="text-[10px] text-gray-400">No Ads Data</span>
+                    )}
+                </div>
             </div>
-        </div>
-    );
+        );
+    };
 
     return (
         <div className={`w-full p-6 rounded-3xl border shadow-lg mb-8 relative overflow-hidden
@@ -959,12 +966,12 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platfo
             ) : (
                 /* Standard View for other platforms */
                 <div>
-                     <p className={`text-xs uppercase font-bold tracking-wider mb-1 ${labelStyle}`}>Revenue</p>
-                     <div className={`text-xl font-bold mb-3 ${textStyle}`}>{formatCurrency(revenue)}</div>
-                     <div className={`flex justify-between items-center border-t pt-3 ${platform === 'google' ? 'border-gray-200' : 'border-white/20'}`}>
-                         <span className={`text-xs ${labelStyle}`}>Orders</span>
-                         <span className={`text-sm font-bold font-mono ${textStyle}`}>{orders}</span>
-                     </div>
+                      <p className={`text-xs uppercase font-bold tracking-wider mb-1 ${labelStyle}`}>Revenue</p>
+                      <div className={`text-xl font-bold mb-3 ${textStyle}`}>{formatCurrency(revenue)}</div>
+                      <div className={`flex justify-between items-center border-t pt-3 ${platform === 'google' ? 'border-gray-200' : 'border-white/20'}`}>
+                          <span className={`text-xs ${labelStyle}`}>Orders</span>
+                          <span className={`text-sm font-bold font-mono ${textStyle}`}>{orders}</span>
+                      </div>
                 </div>
             )}
         </div>
@@ -1176,7 +1183,7 @@ const CustomChartTooltip = ({ active, payload, label, theme }) => {
           <span className="w-2 h-2 rounded-full" style={{backgroundColor: entry.color}}></span>
           <span className="capitalize">{entry.name}:</span>
           <span className="font-mono font-bold">
-            {entry.name === 'ROAS' ? `${entry.value}x` : entry.name === 'Purchases' ? entry.value : formatCurrency(entry.value)}
+            {entry.name === 'ROAS' ? `${entry.value}x` : entry.name === 'Purchases' || entry.name === 'Orders' || entry.name === 'Returns' || entry.name === 'Exchanges' ? entry.value : formatCurrency(entry.value)}
           </span>
         </div>
       ))}
@@ -1286,7 +1293,7 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
                 {/* Debug Inspector */}
                 {ENABLE_DEBUG_MODE && debug && (
                     <div className="mt-4">
-                         <ApiInspector 
+                          <ApiInspector 
                             title="GraphQL Returns Query" 
                             request="POST /admin/api/2024-07/graphql.json"
                             response={debug.raw} 
@@ -1379,6 +1386,71 @@ const DetailedReturnCard = ({ totalOrders, returnCount, exchangeCount, theme }) 
   );
 };
 
+// ==========================================
+// CHANGE 2: SHOPIFY TRENDS CHART COMPONENT
+// ==========================================
+const ShopifyTrendsChart = ({ data, theme }) => {
+    const [metric, setMetric] = useState('Revenue'); // Options: Revenue, Orders, Returns, Exchanges
+
+    // Colors
+    const colors = {
+        Revenue: theme === 'cute' ? '#F472B6' : '#3B82F6',
+        Orders: theme === 'cute' ? '#2DD4BF' : '#10B981',
+        Returns: '#EF4444',
+        Exchanges: '#F59E0B'
+    };
+
+    return (
+        <div className={`p-6 rounded-3xl border shadow-sm h-full flex flex-col
+            ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
+        `}>
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4">
+                <div className="flex items-center gap-2">
+                    <ShoppingBag className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-blue-500'}`} />
+                    <h3 className="font-bold text-lg">Shopify Trends</h3>
+                </div>
+                {/* Metric Toggles */}
+                <div className="flex flex-wrap gap-2">
+                    {['Revenue', 'Orders', 'Returns', 'Exchanges'].map(m => (
+                        <button 
+                            key={m} 
+                            onClick={() => setMetric(m)}
+                            className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all
+                                ${metric === m 
+                                    ? (theme === 'cute' ? 'bg-pink-100 text-pink-700 border-pink-200' : 'bg-gray-900 text-white border-gray-900 dark:bg-gray-700') 
+                                    : 'text-gray-500 border-gray-200 hover:bg-gray-50'}
+                            `}
+                        >
+                            {m}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            <div className="flex-1 min-h-[300px]">
+                <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={data}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'cute' ? '#fce7f3' : '#374151'} opacity={0.5} />
+                        <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} dy={10} />
+                        <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} tickFormatter={(val) => metric === 'Revenue' ? `$${val}` : val} />
+                        <Tooltip 
+                            cursor={{fill: theme === 'cute' ? '#fdf2f8' : '#1f2937'}}
+                            contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)' }}
+                        />
+                        <Bar 
+                            dataKey={metric} 
+                            fill={colors[metric]} 
+                            radius={[4, 4, 0, 0]} 
+                            barSize={20}
+                            name={metric}
+                        />
+                    </BarChart>
+                </ResponsiveContainer>
+            </div>
+        </div>
+    );
+};
+
 // ==============================================================================
 // 2. MAIN HOME FUNCTION
 // ==============================================================================
@@ -1402,7 +1474,6 @@ export default function Home() {
   });
    
   const [chartType, setChartType] = useState('bar'); 
-  // 🔥 FIX: Added 'const' keyword here
   const [apiData, setApiData] = useState({ 
       trend: [], 
       campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [], klaviyoDiagnostics: {} }, 
@@ -1465,15 +1536,12 @@ export default function Home() {
         
         const data = await response.json();
 
-        // --- FIX STARTS HERE ---
-        // Only update state if the backend returned the correct structure
+        // Ensure state updates correctly even if some keys are missing
         if (data && data.campaigns && data.trend) {
             setApiData(data);
         } else {
             console.error("API Error or Invalid Structure:", data);
-            // Optional: You could set an error state here to show a UI message
         }
-        // --- FIX ENDS HERE ---
 
       } catch (error) { console.error(error); } 
       finally { setLoading(false); }
@@ -1510,7 +1578,6 @@ export default function Home() {
     return apiData.trend.map(day => {
       let s = 0, r = 0, c = 0;
       
-      // --- FIX: Add Optional Chaining (?.) ---
       if (toggles.facebook) { s += day.facebook?.spend || 0; r += day.facebook?.revenue || 0; c += day.facebook?.conversions || 0; }
       if (toggles.google) { s += day.google?.spend || 0; r += day.google?.revenue || 0; c += day.google?.conversions || 0; }
       if (toggles.pinterest) { s += day.pinterest?.spend || 0; r += day.pinterest?.revenue || 0; c += day.pinterest?.conversions || 0; }
@@ -1523,6 +1590,46 @@ export default function Home() {
     });
   }, [apiData, toggles]);
 
+  // CHANGE 2: AGGREGATE SHOPIFY DATA FOR NEW CHART
+  const shopifyTrendData = useMemo(() => {
+      const { orders = [], returns = [], exchanges = [] } = apiData.shopify || {};
+      const dayMap = {};
+
+      const initDay = (dateStr) => {
+          if (!dayMap[dateStr]) {
+              dayMap[dateStr] = { 
+                  name: new Date(dateStr).toLocaleDateString('en-US', {month:'short', day:'numeric'}), 
+                  dateObj: new Date(dateStr),
+                  Revenue: 0, Orders: 0, Returns: 0, Exchanges: 0 
+              };
+          }
+      };
+
+      // 1. Process Orders
+      orders.forEach(o => {
+          const d = o.date.split('T')[0];
+          initDay(d);
+          dayMap[d].Orders += 1;
+          dayMap[d].Revenue += Number(o.total_price);
+      });
+
+      // 2. Process Returns
+      returns.forEach(r => {
+          const d = r.date.split('T')[0];
+          initDay(d);
+          dayMap[d].Returns += 1;
+      });
+
+      // 3. Process Exchanges
+      exchanges.forEach(e => {
+          const d = e.date.split('T')[0];
+          initDay(d);
+          dayMap[d].Exchanges += 1;
+      });
+
+      return Object.values(dayMap).sort((a,b) => a.dateObj - b.dateObj);
+  }, [apiData.shopify]);
+
   // Aggregate totals for the individual platform cards (The Bottom Cards)
   const platformTotals = useMemo(() => {
       const sums = {
@@ -1533,7 +1640,6 @@ export default function Home() {
           klaviyoFlows: { revenue: 0, orders: 0, spend: 0 }
       };
 
-      // --- FIX: Add Safety Fallback ({}) ---
       const campaigns = apiData.campaigns || {}; 
 
       if (campaigns.facebook) {
@@ -1796,52 +1902,62 @@ export default function Home() {
                   theme={theme} 
               />
 
-              <div className="grid grid-cols-1 mb-10">
-                <div className={`p-6 rounded-3xl border shadow-sm min-h-[500px]
-                   ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
+              {/* ========================================== */}
+              {/* CHANGE 2: SPLIT GRID LAYOUT */}
+              {/* ========================================== */}
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-10">
+                
+                {/* LEFT: Shopify Trends */}
+                <ShopifyTrendsChart data={shopifyTrendData} theme={theme} />
+
+                {/* RIGHT: Ad Performance Trends (Existing Chart) */}
+                <div className={`p-6 rounded-3xl border shadow-sm h-full
+                    ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'}
                 `}>
-                   <div className="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
-                      <h3 className="font-bold text-lg">Performance Trends</h3>
-                      <div className="flex items-center gap-4 flex-wrap justify-center">
-                        <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
-                           <button onClick={() => setChartType('bar')} className={`p-1.5 rounded-md ${chartType === 'bar' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><BarChart2 className="w-4 h-4" /></button>
-                           <button onClick={() => setChartType('area')} className={`p-1.5 rounded-md ${chartType === 'area' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><TrendingUp className="w-4 h-4" /></button>
+                    <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
+                        <h3 className="font-bold text-lg">Performance Trends</h3>
+                        {/* Existing Toggle Controls for Revenue, Spend, etc. */}
+                        <div className="flex items-center gap-4 flex-wrap justify-center">
+                            <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
+                                <button onClick={() => setChartType('bar')} className={`p-1.5 rounded-md ${chartType === 'bar' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><BarChart2 className="w-4 h-4" /></button>
+                                <button onClick={() => setChartType('area')} className={`p-1.5 rounded-md ${chartType === 'area' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><TrendingUp className="w-4 h-4" /></button>
+                            </div>
+                            <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-2"></div>
+                            <div className="flex gap-2 flex-wrap justify-center">
+                                <button onClick={() => setShowRevenue(!showRevenue)} className={`px-2 py-1 text-[10px] rounded border ${showRevenue ? (theme === 'cute' ? 'bg-pink-50 text-pink-700 border-pink-200' : 'bg-blue-50 text-blue-600 border-blue-200') : 'text-gray-400'}`}>Rev</button>
+                                <button onClick={() => setShowSpend(!showSpend)} className={`px-2 py-1 text-[10px] rounded border ${showSpend ? (theme === 'cute' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-indigo-50 text-indigo-600 border-indigo-200') : 'text-gray-400'}`}>Spend</button>
+                                <button onClick={() => setShowPurchases(!showPurchases)} className={`px-2 py-1 text-[10px] rounded border ${showPurchases ? (theme === 'cute' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-50 text-emerald-600 border-emerald-200') : 'text-gray-400'}`}>Sales</button>
+                                <button onClick={() => setShowRoas(!showRoas)} className={`px-2 py-1 text-[10px] rounded border ${showRoas ? (theme === 'cute' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-orange-50 text-orange-600 border-orange-200') : 'text-gray-400'}`}>ROAS</button>
+                            </div>
                         </div>
-                        <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-2"></div>
-                        <div className="flex gap-2 flex-wrap justify-center">
-                          <button onClick={() => setShowRevenue(!showRevenue)} className={`px-3 py-1 text-xs rounded border transition-colors ${showRevenue ? (theme === 'cute' ? 'bg-pink-50 text-pink-700 border-pink-200' : 'bg-blue-50 text-blue-700 border-blue-200') : 'text-gray-500'}`}>Revenue</button>
-                          <button onClick={() => setShowSpend(!showSpend)} className={`px-3 py-1 text-xs rounded border transition-colors ${showSpend ? (theme === 'cute' ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200') : 'text-gray-500'}`}>Spend</button>
-                          <button onClick={() => setShowPurchases(!showPurchases)} className={`px-3 py-1 text-xs rounded border transition-colors ${showPurchases ? (theme === 'cute' ? 'bg-teal-50 text-teal-700 border-teal-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200') : 'text-gray-500'}`}>Purchases</button>
-                          <button onClick={() => setShowRoas(!showRoas)} className={`px-3 py-1 text-xs rounded border transition-colors ${showRoas ? (theme === 'cute' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-orange-50 text-orange-700 border-orange-200') : 'text-gray-500'}`}>ROAS</button>
-                        </div>
-                      </div>
-                   </div>
-                   <div className="h-[400px]">
-                     <ResponsiveContainer width="100%" height="100%">
-                       <ComposedChart data={processedData}>
-                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={themeColors.grid} />
-                         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} dy={10} />
-                         <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} tickFormatter={(val) => `$${formatNumber(val)}`} />
-                         <YAxis yAxisId="right" orientation="right" hide={!showRoas && !showPurchases} axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 12}} />
-                         <Tooltip content={(props) => <CustomChartTooltip {...props} theme={theme} />} />
-                         <Legend wrapperStyle={{paddingTop: "40px"}} />
-                         
-                         {chartType === 'area' ? (
-                           <>
-                             {showRevenue && <Area yAxisId="left" type="monotone" dataKey="revenue" name="Revenue" stroke={themeColors.revenue} fill={themeColors.revenue} fillOpacity={0.1} strokeWidth={3} />}
-                             {showSpend && <Area yAxisId="left" type="monotone" dataKey="spend" name="Spend" stroke={themeColors.spend} fill={themeColors.spend} fillOpacity={0.1} strokeWidth={2} />}
-                           </>
-                         ) : (
-                           <>
-                             {showRevenue && <Bar yAxisId="left" dataKey="revenue" name="Revenue" fill={themeColors.revenue} radius={[4, 4, 0, 0]} />}
-                             {showSpend && <Bar yAxisId="left" dataKey="spend" name="Spend" fill={themeColors.spend} radius={[4, 4, 0, 0]} />}
-                           </>
-                         )}
-                         {showPurchases && <Bar yAxisId="right" dataKey="conversions" name="Purchases" fill={themeColors.purchases} radius={[4, 4, 0, 0]} barSize={10} />}
-                         {showRoas && <Line yAxisId="right" type="monotone" dataKey="roas" name="ROAS" stroke={themeColors.roas} strokeWidth={2} dot={{r: 4}} />}
-                       </ComposedChart>
-                     </ResponsiveContainer>
-                   </div>
+                    </div>
+                    
+                    <div className="h-[300px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <ComposedChart key={JSON.stringify(processedData)} data={processedData}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={themeColors.grid} />
+                            <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 10}} dy={10} />
+                            <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 10}} tickFormatter={(val) => `$${formatNumber(val)}`} />
+                            <YAxis yAxisId="right" orientation="right" hide={!showRoas && !showPurchases} axisLine={false} tickLine={false} tick={{fill: themeColors.text, fontSize: 10}} />
+                            <Tooltip content={(props) => <CustomChartTooltip {...props} theme={theme} />} />
+                            <Legend wrapperStyle={{paddingTop: "20px"}} />
+                            
+                            {chartType === 'area' ? (
+                                <>
+                                {showRevenue && <Area yAxisId="left" type="monotone" dataKey="revenue" name="Revenue" stroke={themeColors.revenue} fill={themeColors.revenue} fillOpacity={0.1} strokeWidth={3} />}
+                                {showSpend && <Area yAxisId="left" type="monotone" dataKey="spend" name="Spend" stroke={themeColors.spend} fill={themeColors.spend} fillOpacity={0.1} strokeWidth={2} />}
+                                </>
+                            ) : (
+                                <>
+                                {showRevenue && <Bar yAxisId="left" dataKey="revenue" name="Revenue" fill={themeColors.revenue} radius={[4, 4, 0, 0]} />}
+                                {showSpend && <Bar yAxisId="left" dataKey="spend" name="Spend" fill={themeColors.spend} radius={[4, 4, 0, 0]} />}
+                                </>
+                            )}
+                            {showPurchases && <Bar yAxisId="right" dataKey="conversions" name="Purchases" fill={themeColors.purchases} radius={[4, 4, 0, 0]} barSize={10} />}
+                            {showRoas && <Line yAxisId="right" type="monotone" dataKey="roas" name="ROAS" stroke={themeColors.roas} strokeWidth={2} dot={{r: 4}} />}
+                            </ComposedChart>
+                        </ResponsiveContainer>
+                    </div>
                 </div>
               </div>
 
@@ -1849,7 +1965,6 @@ export default function Home() {
               <div className="grid grid-cols-1 gap-8 mb-8">
                   
                   {/* === SHOPIFY ORDERS TABLE === */}
-                  {/* 🔥 FIX: Removed conditional check so table always renders */}
                   {apiData.shopify && (
                       <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                         <div className="flex items-center space-x-2 mb-6">
