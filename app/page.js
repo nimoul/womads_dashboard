@@ -952,20 +952,23 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
   const fmt = (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(v);
   const formatDate = (d) => d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '-';
 
+  // --- SAFELY RENDER STATUS ---
   const renderStatus = (status) => {
-      let color = 'bg-gray-100 text-gray-600';
-      const s = status ? status.toLowerCase() : 'unknown';
-      
-      if (s === 'active' || s === 'enabled' || s === 'live') color = 'bg-emerald-100 text-emerald-700';
-      else if (s === 'paused') color = 'bg-yellow-100 text-yellow-700';
-      else if (s === 'archived') color = 'bg-gray-100 text-gray-400';
-      else if (s === 'sent') color = 'bg-blue-100 text-blue-700';
-      
-      return (
-          <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${color}`}>
-             {status || 'Unknown'}
-          </span>
-      );
+    // Safe conversion to string to prevent .toLowerCase() crashes
+    const safeStatus = String(status || 'unknown');
+    let color = 'bg-gray-100 text-gray-600';
+    const s = safeStatus.toLowerCase();
+    
+    if (s === 'active' || s === 'enabled' || s === 'live') color = 'bg-emerald-100 text-emerald-700';
+    else if (s === 'paused') color = 'bg-yellow-100 text-yellow-700';
+    else if (s === 'archived') color = 'bg-gray-100 text-gray-400';
+    else if (s === 'sent') color = 'bg-blue-100 text-blue-700';
+    
+    return (
+        <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold ${color}`}>
+           {status || 'Unknown'}
+        </span>
+    );
   };
 
   const filteredData = useMemo(() => {
