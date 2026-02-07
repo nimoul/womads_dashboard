@@ -813,8 +813,8 @@ export async function GET(request) {
         try {
             const cleanDomain = shopifyDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
             const graphqlUrl = `https://${cleanDomain}/admin/api/2024-07/graphql.json`;
-            
-            // SIMPLIFIED QUERY: Removed fields that caused 400 Errors (createdAt, totalWeight, totalAmount, etc.)
+
+            // FIXED QUERY: Added (first: 5) to 'refunds' to fix the GraphQL error
             const query = `
                 {
                   orders(first: 50, query: "updated_at:>=${startDate} AND updated_at:<=${endDate} AND (return_status:returned OR return_status:in_progress)") {
@@ -828,24 +828,20 @@ export async function GET(request) {
                           nodes {
                             id
                             status
-                            # removed createdAt (not on Return object)
                             exchangeLineItems(first: 5) {
                                 nodes {
                                     id 
-                                    # removed quantity/variant to prevent crash
                                 }
                             }
                             returnLineItems(first: 10) {
                                 nodes {
                                     quantity
                                     returnReason
-                                    # removed totalWeight
                                 }
                             }
-                            refunds {
+                            refunds(first: 5) { 
                                 nodes {
                                     id
-                                    # removed totalAmount
                                 }
                             }
                           }
@@ -858,15 +854,15 @@ export async function GET(request) {
 
             const res = await fetch(graphqlUrl, {
                 method: 'POST',
-                headers: { 
-                    'X-Shopify-Access-Token': shopifyToken, 
-                    'Content-Type': 'application/json' 
+                headers: {
+                    'X-Shopify-Access-Token': shopifyToken,
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ query })
             });
 
             const json = await res.json();
-            
+
             // Store raw response for debug
             debugLog.returns.raw = json;
 
@@ -876,30 +872,30 @@ export async function GET(request) {
             }
 
             const ordersWithReturns = json.data?.orders?.edges || [];
-            
+
             let returnsList = [];
             let exchangesList = [];
 
             ordersWithReturns.forEach(({ node: order }) => {
                 const returnNodes = order.returns?.nodes || [];
-                
+
                 returnNodes.forEach(ret => {
                     const isExchange = ret.exchangeLineItems?.nodes?.length > 0;
-                    
+
                     // Flatten data for the table
                     const item = {
                         id: ret.id,
                         orderName: order.name,
                         customer: order.customer?.displayName || 'Guest',
-                        date: order.createdAt, // Use Order date since Return date isn't available
+                        date: order.createdAt,
                         status: ret.status,
                         quantity: ret.returnLineItems?.nodes?.reduce((acc, n) => acc + (n.quantity || 0), 0) || 0,
-                        refundAmount: 0, // Disabled for now to prevent crash
+                        refundAmount: 0,
                         reasons: ret.returnLineItems?.nodes?.map(r => r.returnReason).join(', ') || 'N/A'
                     };
 
                     if (isExchange) {
-                        const exchangeItems = "Exchange Item"; // Placeholder since we can't fetch details yet
+                        const exchangeItems = "Exchange Item";
                         exchangesList.push({ ...item, exchangeItems });
                     } else {
                         returnsList.push(item);
@@ -915,7 +911,6 @@ export async function GET(request) {
             return { returns: [], exchanges: [] };
         }
     })()
-
   ]);
 
   // --- MERGE ---
