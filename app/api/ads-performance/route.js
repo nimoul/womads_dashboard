@@ -30,15 +30,7 @@ const parseUtms = (url) => {
 
 // --- TIMEZONE HELPER ---
 const getEstOffset = () => {
-  const date = new Date();
-  const timeString = date.toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' });
-  const offsetMatch = timeString.match(/GMT([+-]\d+)/);
-  if (offsetMatch) {
-    const hourOffset = parseInt(offsetMatch[1]);
-    const sign = hourOffset >= 0 ? '+' : '-';
-    const absHour = Math.abs(hourOffset).toString().padStart(2, '0');
-    return `${sign}${absHour}:00`;
-  }
+  // Returns fixed offset for EST/EDT
   return '-05:00'; 
 };
 
@@ -53,25 +45,37 @@ const isAuthenticated = (request) => {
     return authHeader === expectedToken;
 };
 
-// --- DATE CALCULATOR ---
+// --- DATE CALCULATOR (FIXED FOR CHANGE 3) ---
 const getDateRange = (range, customStart, customEnd) => {
+  // 1. Handle Custom Range explicitly
   if (range === 'Custom' && customStart && customEnd) {
     return { start: customStart, end: customEnd };
   }
-  const estString = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  const anchor = new Date(estString);
-  const formatDate = (date) => date.toISOString().split('T')[0];
+
+  // 2. Create Anchor Date (Today in EST)
+  // We use string manipulation to avoid UTC shifts
+  const now = new Date();
+  const options = { timeZone: "America/New_York", year: 'numeric', month: '2-digit', day: '2-digit' };
+  const formatter = new Intl.DateTimeFormat('en-CA', options); // en-CA gives YYYY-MM-DD
+  const todayStr = formatter.format(now);
+  
+  const anchor = new Date(todayStr + 'T12:00:00'); // Set to noon to avoid boundary issues
+  
   let start = new Date(anchor);
   let end = new Date(anchor);
 
+  const formatDate = (date) => date.toISOString().split('T')[0];
+
   switch (range) {
-    case 'Today': break;
+    case 'Today':
+      // Start and End are today
+      break;
     case 'Yesterday':
       start.setDate(anchor.getDate() - 1);
       end.setDate(anchor.getDate() - 1);
       break;
     case '7D':
-      end.setDate(anchor.getDate() - 1);
+      end.setDate(anchor.getDate() - 1); // Up to yesterday
       start.setDate(anchor.getDate() - 7);
       break;
     case '14D':
@@ -87,18 +91,26 @@ const getDateRange = (range, customStart, customEnd) => {
       start.setDate(anchor.getDate() - 90);
       break;
     case 'MTD':
-      start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+      // From 1st of month to Yesterday
+      start.setDate(1);
+      end.setDate(anchor.getDate() - 1);
+      // Edge case: If today is the 1st, MTD is Today
+      if (anchor.getDate() === 1) end = new Date(anchor);
       break;
     case 'YTD':
-      start = new Date(anchor.getFullYear(), 0, 1);
+      start.setMonth(0, 1); // Jan 1st
+      end.setDate(anchor.getDate() - 1);
       break;
     case 'Lifetime':
       start = new Date('2020-01-01');
+      end.setDate(anchor.getDate() - 1);
       break;
     default: 
+      // Default to 7D
       end.setDate(anchor.getDate() - 1);
       start.setDate(anchor.getDate() - 7);
   }
+
   return { start: formatDate(start), end: formatDate(end) };
 };
 
