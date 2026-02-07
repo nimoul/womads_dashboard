@@ -347,7 +347,8 @@ export async function GET(request) {
 
         // --- 1. Get Account-Level Trend ---
         const baseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/analytics`;
-        const params = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', granularity: 'DAY' });
+        // UPDATED: Added TOTAL_CHECKOUT to columns
+        const params = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CHECKOUT,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', granularity: 'DAY' });
         
         const res = await fetch(`${baseUrl}?${params.toString()}`, { headers });
         const json = await res.json();
@@ -372,11 +373,12 @@ export async function GET(request) {
 
         // --- 3. Get Campaign Analytics ---
         const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
+        // UPDATED: Added TOTAL_CHECKOUT to requested columns
         const campParams = new URLSearchParams({ 
             start_date: startDate, 
             end_date: endDate, 
             campaign_ids: campaignIds.join(','), 
-            columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_ENTITY_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', 
+            columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_ENTITY_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CHECKOUT,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', 
             granularity: 'TOTAL' 
         });
         
@@ -410,7 +412,11 @@ export async function GET(request) {
                 SPEND_IN_MICRO_DOLLAR: row.SPEND_IN_MICRO_DOLLAR || 0,
                 TOTAL_CLICKTHROUGH: row.TOTAL_CLICKTHROUGH || 0,
                 TOTAL_IMPRESSION: row.TOTAL_IMPRESSION || 0,
-                TOTAL_CONVERSIONS: row.TOTAL_CONVERSIONS || 0,
+                
+                // 🔥 CRITICAL FIX: Map TOTAL_CONVERSIONS to TOTAL_CHECKOUT (Actual Purchases)
+                // This ensures "76 conversions" (Page Visits) becomes "0 purchases" (if no sales occurred)
+                TOTAL_CONVERSIONS: row.TOTAL_CHECKOUT || 0,
+                
                 TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR: row.TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR || 0
             };
         }) : [];
