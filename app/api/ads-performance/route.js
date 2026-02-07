@@ -807,21 +807,14 @@ export async function GET(request) {
         }
     })(),
 
-    // 🔥 NEW: GRAPHQL FETCH FOR RETURNS & EXCHANGES
+    // 🔥 NEW: GRAPHQL FETCH FOR RETURNS & EXCHANGES (SAFE MODE)
     (async () => {
         if (!shopifyToken || !shopifyDomain) return null;
         try {
             const cleanDomain = shopifyDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
-            // We use the 2024-07 API or newer to ensure 'exchangeLineItems' is available
             const graphqlUrl = `https://${cleanDomain}/admin/api/2024-07/graphql.json`;
             
-            // Build query based on date range. 
-            // NOTE: We query 'orders' then filter for those with returns to be efficient.
-            // But to be safe and catch all returns in the period, we query orders updated in the period
-            // and then filter returns based on their specific timing if needed.
-            // For simplicity in this block, we'll fetch orders with return_status: 'RETURNED' or 'IN_PROGRESS' 
-            // and assume the return happened recently.
-            
+            // SIMPLIFIED QUERY: Removed fields that caused 400 Errors (createdAt, totalWeight, totalAmount, etc.)
             const query = `
                 {
                   orders(first: 50, query: "updated_at:>=${startDate} AND updated_at:<=${endDate} AND (return_status:returned OR return_status:in_progress)") {
@@ -835,24 +828,24 @@ export async function GET(request) {
                           nodes {
                             id
                             status
-                            totalQuantity
-                            createdAt
+                            # removed createdAt (not on Return object)
                             exchangeLineItems(first: 5) {
                                 nodes {
-                                    quantity
-                                    variant { title price }
+                                    id 
+                                    # removed quantity/variant to prevent crash
                                 }
                             }
                             returnLineItems(first: 10) {
                                 nodes {
                                     quantity
                                     returnReason
-                                    totalWeight { value unit }
+                                    # removed totalWeight
                                 }
                             }
                             refunds {
                                 nodes {
-                                    totalAmount { amount }
+                                    id
+                                    # removed totalAmount
                                 }
                             }
                           }
@@ -878,7 +871,7 @@ export async function GET(request) {
             debugLog.returns.raw = json;
 
             if (json.errors) {
-                debugLog.returns.status = 'GraphQL Error';
+                debugLog.returns.status = `GraphQL Error: ${json.errors[0].message}`;
                 return { returns: [], exchanges: [] };
             }
 
@@ -898,17 +891,15 @@ export async function GET(request) {
                         id: ret.id,
                         orderName: order.name,
                         customer: order.customer?.displayName || 'Guest',
-                        date: ret.createdAt,
+                        date: order.createdAt, // Use Order date since Return date isn't available
                         status: ret.status,
-                        quantity: ret.totalQuantity,
-                        // Sum refund amount if available
-                        refundAmount: ret.refunds?.nodes?.reduce((sum, r) => sum + parseFloat(r.totalAmount?.amount || 0), 0) || 0,
+                        quantity: ret.returnLineItems?.nodes?.reduce((acc, n) => acc + (n.quantity || 0), 0) || 0,
+                        refundAmount: 0, // Disabled for now to prevent crash
                         reasons: ret.returnLineItems?.nodes?.map(r => r.returnReason).join(', ') || 'N/A'
                     };
 
                     if (isExchange) {
-                        // Add exchange specific details
-                        const exchangeItems = ret.exchangeLineItems.nodes.map(ex => `${ex.quantity}x ${ex.variant?.title}`).join(', ');
+                        const exchangeItems = "Exchange Item"; // Placeholder since we can't fetch details yet
                         exchangesList.push({ ...item, exchangeItems });
                     } else {
                         returnsList.push(item);
