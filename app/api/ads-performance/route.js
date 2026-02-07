@@ -343,32 +343,56 @@ export async function GET(request) {
     (async () => {
       if (!pinToken || !pinAdAccountId) return null;
       try {
+        const headers = { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' };
+
+        // --- 1. Get Account-Level Trend (Chart Data) ---
         const baseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/analytics`;
         const params = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', granularity: 'DAY' });
         
-        const res = await fetch(`${baseUrl}?${params.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
+        const res = await fetch(`${baseUrl}?${params.toString()}`, { headers });
         const json = await res.json();
         
-        // Safety check: Ensure trend data is valid
         if (json.code || json.message || !Array.isArray(json)) { 
             debugLog.pinterest.status = json.message || 'API Error (Trend)'; 
             return null; 
         }
         
-        const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
-        const campParams = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', granularity: 'TOTAL' });
+        // --- 2. Get Campaign IDs (Pre-requisite step) ---
+        // Pinterest requires us to provide IDs to get campaign-level analytics.
+        const listUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns`;
+        // Fetch top 50 campaigns (ACTIVE, PAUSED, or ARCHIVED) to ensure we cover the requested data
+        const listParams = new URLSearchParams({ page_size: 50, entity_statuses: 'ACTIVE,PAUSED,ARCHIVED' });
         
-        const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
+        const listRes = await fetch(`${listUrl}?${listParams.toString()}`, { headers });
+        const listJson = await listRes.json();
+        
+        // Extract IDs from the list response
+        const campaignIds = listJson.items?.map(c => c.id) || [];
+
+        if (campaignIds.length === 0) {
+             debugLog.pinterest.status = 'Success (No Campaigns Found)';
+             // Return empty campaigns array but valid trend data
+             return { trend: json || [], campaigns: [] };
+        }
+
+        // --- 3. Get Campaign Analytics (Using the IDs we found) ---
+        const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
+        const campParams = new URLSearchParams({ 
+            start_date: startDate, 
+            end_date: endDate, 
+            campaign_ids: campaignIds.join(','), // <--- THIS WAS MISSING
+            columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', 
+            granularity: 'TOTAL' 
+        });
+        
+        const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, { headers });
         const campJson = await campRes.json();
 
-        // ========================================================
-        // 🔧 DEBUG CAPTURE: Store raw response to send to Frontend
-        // ========================================================
+        // 🔧 DEBUG CAPTURE
         debugLog.pinterest.rawCampaignData = campJson; 
         debugLog.pinterest.requestUrl = `${campBaseUrl}?${campParams.toString()}`;
 
-        // --- CRITICAL FIX: Ensure campaigns is an array before returning ---
-        // If API returns an error object, fallback to empty array so .map() doesn't crash
+        // Ensure we return an array
         const validCampaigns = Array.isArray(campJson) ? campJson : [];
 
         debugLog.pinterest.status = 'Success';
