@@ -852,8 +852,8 @@ const MetricCard = ({ title, value, change, isPositive, icon: Icon, subValue, ti
     );
 };
 
-const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platform }) => {
-    // --- CHANGED: Brand Color Logic for each card ---
+const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platform, breakdown }) => {
+    // --- BRAND COLOR LOGIC ---
     let cardStyle = "";
     let iconBoxStyle = "";
     let iconColor = "";
@@ -862,7 +862,6 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platfo
     let borderStyle = "";
 
     if (platform === 'facebook') {
-        // Facebook Blue (Solid)
         cardStyle = "bg-[#1877F2]"; 
         borderStyle = "border-blue-600";
         iconBoxStyle = "bg-white/20";
@@ -870,7 +869,6 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platfo
         textStyle = "text-white";
         labelStyle = "text-blue-100";
     } else if (platform === 'pinterest') {
-        // Pinterest Red (Solid)
         cardStyle = "bg-[#E60023]";
         borderStyle = "border-red-600";
         iconBoxStyle = "bg-white/20";
@@ -878,15 +876,13 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platfo
         textStyle = "text-white";
         labelStyle = "text-red-100";
     } else if (platform === 'klaviyo') {
-        // Klaviyo Gray (Solid)
-        cardStyle = "bg-[#4B5563]"; // Charcoal/Slate
+        cardStyle = "bg-[#4B5563]"; 
         borderStyle = "border-gray-600";
         iconBoxStyle = "bg-white/20";
         iconColor = "text-white";
         textStyle = "text-white";
         labelStyle = "text-gray-300";
     } else if (platform === 'google') {
-        // Google Green (Solid)
         cardStyle = "bg-[#34A853]";
         borderStyle = "border-green-600";
         iconBoxStyle = "bg-white/20";
@@ -894,7 +890,6 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platfo
         textStyle = "text-white";
         labelStyle = "text-green-100";
     } else if (platform === 'shopify') {
-        // Shopify Green (Solid)
         cardStyle = "bg-[#95BF47]";
         borderStyle = "border-green-500";
         iconBoxStyle = "bg-white/20";
@@ -902,7 +897,6 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platfo
         textStyle = "text-white";
         labelStyle = "text-green-100";
     } else {
-        // Fallback Default
         cardStyle = theme === 'cute' ? 'bg-white' : 'bg-white dark:bg-gray-800';
         borderStyle = theme === 'cute' ? 'border-pink-100' : 'border-gray-100 dark:border-gray-700';
         iconBoxStyle = "bg-gray-100 dark:bg-gray-700";
@@ -913,20 +907,51 @@ const PlatformSummaryCard = ({ title, revenue, orders, icon: Icon, theme, platfo
 
     return (
         <div className={`p-5 rounded-3xl border shadow-sm flex flex-col justify-between ${cardStyle} ${borderStyle}`}>
-            <div className="flex items-center gap-3 mb-4">
+            <div className="flex items-center gap-3 mb-3">
                 <div className={`p-2 rounded-xl ${iconBoxStyle}`}>
                     <Icon className={`w-4 h-4 ${iconColor}`} />
                 </div>
                 <h4 className={`font-bold text-sm ${textStyle}`}>{title}</h4>
             </div>
-            <div>
-                 <p className={`text-xs uppercase font-bold tracking-wider mb-1 ${labelStyle}`}>Revenue</p>
-                 <div className={`text-xl font-bold mb-3 ${textStyle}`}>{formatCurrency(revenue)}</div>
-                 <div className={`flex justify-between items-center border-t pt-3 ${platform === 'google' ? 'border-gray-200' : 'border-white/20'}`}>
-                     <span className={`text-xs ${labelStyle}`}>Orders</span>
-                     <span className={`text-sm font-bold font-mono ${textStyle}`}>{orders}</span>
-                 </div>
-            </div>
+
+            {/* CONDITIONAL RENDER: Split View for Klaviyo vs Standard View */}
+            {platform === 'klaviyo' && breakdown ? (
+                <div>
+                    {/* Main Total */}
+                    <div className="mb-3">
+                        <p className={`text-[10px] uppercase font-bold tracking-wider mb-0.5 ${labelStyle}`}>Total Revenue</p>
+                        <div className={`text-2xl font-bold ${textStyle}`}>{formatCurrency(revenue)}</div>
+                    </div>
+                    
+                    {/* Split Breakdown */}
+                    <div className={`border-t pt-2 space-y-2 ${platform === 'google' ? 'border-gray-200' : 'border-white/20'}`}>
+                        <div className="flex justify-between items-start">
+                            <span className={`text-[10px] uppercase font-bold mt-1 ${labelStyle}`}>Flows</span>
+                            <div className="text-right">
+                                <div className={`font-bold text-sm ${textStyle}`}>{formatCurrency(breakdown.flows.revenue)}</div>
+                                <div className={`text-[10px] ${labelStyle} opacity-80`}>{breakdown.flows.orders} orders</div>
+                            </div>
+                        </div>
+                        <div className="flex justify-between items-start">
+                             <span className={`text-[10px] uppercase font-bold mt-1 ${labelStyle}`}>Campaigns</span>
+                             <div className="text-right">
+                                 <div className={`font-bold text-sm ${textStyle}`}>{formatCurrency(breakdown.campaigns.revenue)}</div>
+                                 <div className={`text-[10px] ${labelStyle} opacity-80`}>{breakdown.campaigns.orders} orders</div>
+                             </div>
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                /* Standard View for other platforms */
+                <div>
+                     <p className={`text-xs uppercase font-bold tracking-wider mb-1 ${labelStyle}`}>Revenue</p>
+                     <div className={`text-xl font-bold mb-3 ${textStyle}`}>{formatCurrency(revenue)}</div>
+                     <div className={`flex justify-between items-center border-t pt-3 ${platform === 'google' ? 'border-gray-200' : 'border-white/20'}`}>
+                         <span className={`text-xs ${labelStyle}`}>Orders</span>
+                         <span className={`text-sm font-bold font-mono ${textStyle}`}>{orders}</span>
+                     </div>
+                </div>
+            )}
         </div>
     );
 };
@@ -1501,14 +1526,18 @@ export default function Home() {
                   <PlatformSummaryCard title="Google" revenue={platformTotals.google.revenue} orders={platformTotals.google.orders} icon={Search} theme={theme} platform="google" />
                   <PlatformSummaryCard title="Pinterest" revenue={platformTotals.pinterest.revenue} orders={platformTotals.pinterest.orders} icon={Pin} theme={theme} platform="pinterest" />
                   
-                  {/* COMBINED KLAVIYO CARD */}
                   <PlatformSummaryCard 
                     title="Klaviyo" 
                     revenue={platformTotals.klaviyoCampaigns.revenue + platformTotals.klaviyoFlows.revenue} 
                     orders={platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoFlows.orders} 
                     icon={Mail} 
                     theme={theme} 
-                    platform="klaviyo" 
+                    platform="klaviyo"
+                    // Pass the split data here
+                    breakdown={{
+                        campaigns: platformTotals.klaviyoCampaigns,
+                        flows: platformTotals.klaviyoFlows
+                    }}
                   />
 
                   {/* NEW SHOPIFY CARD */}
