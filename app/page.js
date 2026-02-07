@@ -1185,7 +1185,6 @@ const CustomChartTooltip = ({ active, payload, label, theme }) => {
 };
 
 
-
 // --- UPDATED RETURNS & EXCHANGES WIDGET (FIXED VIEW MORE + CHART COLORS) ---
 const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
     // 1. State for View More toggle
@@ -1327,6 +1326,7 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
         </div>
     );
 };
+
 
 export default function Home() {
   const [mounted, setMounted] = useState(false);
@@ -1551,7 +1551,7 @@ export default function Home() {
     if (toggles.klaviyo) { 
         // Klaviyo sum of Campaigns + Flows
         r += (platformTotals.klaviyoCampaigns.revenue + platformTotals.klaviyoFlows.revenue);
-        c += (platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoFlows.orders);
+        c += (platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoCampaigns.orders);
     }
 
     const roas = paidSpend > 0 ? (paidRevenue / paidSpend).toFixed(2) : 0;
