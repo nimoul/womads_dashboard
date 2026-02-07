@@ -1332,7 +1332,7 @@ export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState('');
-    
+   
   const [theme, setTheme] = useState('cute');
   // CHANGED: Default time set to Today
   const [timeRange, setTimeRange] = useState('Today');
@@ -1346,7 +1346,7 @@ export default function Home() {
       pinterest: false,
       klaviyo: false
   });
-    
+   
   const [chartType, setChartType] = useState('bar'); 
   // 🔥 FIX: Added 'const' keyword here
   const [apiData, setApiData] = useState({ 
@@ -1358,7 +1358,7 @@ export default function Home() {
       dateRange: {} 
   });
   const [loading, setLoading] = useState(false);
-    
+   
   const [showRevenue, setShowRevenue] = useState(true);
   const [showSpend, setShowSpend] = useState(true);
   const [showRoas, setShowRoas] = useState(false);
@@ -1551,14 +1551,18 @@ export default function Home() {
     if (toggles.klaviyo) { 
         // Klaviyo sum of Campaigns + Flows
         r += (platformTotals.klaviyoCampaigns.revenue + platformTotals.klaviyoFlows.revenue);
-        c += (platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoCampaigns.orders);
+        c += (platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoFlows.orders);
     }
 
     const roas = paidSpend > 0 ? (paidRevenue / paidSpend).toFixed(2) : 0;
 
-    // 🔥🔥 NEW: CALCULATE RETURN RATE 🔥🔥
-    const totalReturnsCount = (apiData.shopify?.returns?.length || 0) + (apiData.shopify?.exchanges?.length || 0);
+    // 🔥🔥 UPDATED: CALCULATE RETURN DATA FOR NEW CARD 🔥🔥
+    const returnCount = apiData.shopify?.returns?.length || 0;
+    const exchangeCount = apiData.shopify?.exchanges?.length || 0;
     const shopifyPurchases = apiData.shopify?.summary?.purchases || 0;
+    
+    // Total count for rate calculation
+    const totalReturnsCount = returnCount + exchangeCount;
     
     // Formula: (Total Returns + Exchanges) / Total Shopify Purchases
     const returnRate = shopifyPurchases > 0 
@@ -1570,8 +1574,11 @@ export default function Home() {
         revenue: r, 
         roas, 
         conversions: c, 
-        // Pass the calculated rate out
-        returnRate,
+        // Pass the individual counts for the Detailed Card
+        returnCount,
+        exchangeCount,
+        shopifyPurchases,
+        returnRate, // Kept just in case, but usually handled in card
         spendGrowth: calculateGrowth(processedData, 'spend'), 
         revGrowth: calculateGrowth(processedData, 'revenue'), 
         roasGrowth: calculateRoasGrowth(processedData), 
@@ -1688,16 +1695,12 @@ export default function Home() {
                 <MetricCard title="Global ROAS" value={`${totals.roas}x`} change={totals.roasGrowth} isPositive={totals.roasGrowth > 0} icon={Target} subValue="ROAS (Paid)" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 
-                {/* 🔥 NEW RETURN RATE CARD */}
-                <MetricCard 
-                    title="Return Rate" 
-                    value={`${totals.returnRate}%`} 
-                    isPositive={Number(totals.returnRate) < 10} // Green if under 10%, red if over
-                    icon={ArrowUpDown} 
-                    subValue="Of Orders" 
-                    timeLabel={getTimeLabel(timeRange)} 
-                    compareLabel="Returns + Exchanges"
-                    theme={theme} 
+                {/* 🔥 NEW DETAILED RETURN CARD 🔥 */}
+                <DetailedReturnCard 
+                    totalOrders={totals.shopifyPurchases}
+                    returnCount={totals.returnCount}
+                    exchangeCount={totals.exchangeCount}
+                    theme={theme}
                 />
               </div>
 
