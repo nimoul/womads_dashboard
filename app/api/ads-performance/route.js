@@ -361,13 +361,22 @@ export async function GET(request) {
         const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, { headers: { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' } });
         const campJson = await campRes.json();
 
+        // ========================================================
+        // 🔧 DEBUG CAPTURE: Store raw response to send to Frontend
+        // ========================================================
+        debugLog.pinterest.rawCampaignData = campJson; 
+        debugLog.pinterest.requestUrl = `${campBaseUrl}?${campParams.toString()}`;
+
         // --- CRITICAL FIX: Ensure campaigns is an array before returning ---
         // If API returns an error object, fallback to empty array so .map() doesn't crash
         const validCampaigns = Array.isArray(campJson) ? campJson : [];
 
         debugLog.pinterest.status = 'Success';
         return { trend: json || [], campaigns: validCampaigns };
-      } catch (e) { debugLog.pinterest.status = e.message; return null; }
+      } catch (e) { 
+          debugLog.pinterest.status = e.message; 
+          return null; 
+      }
     })(),
 
     // KLAVIYO
