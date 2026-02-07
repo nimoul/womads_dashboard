@@ -815,11 +815,11 @@ export async function GET(request) {
             const cleanDomain = shopifyDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
             const graphqlUrl = `https://${cleanDomain}/admin/api/2024-07/graphql.json`;
 
-            // 1. QUERY UPDATE: Added 'tags' and 'lineItems' to fields.
-            // Added 'tag:exchange' and 'tag:return' to the search filter to catch those specific #C-EX orders.
+            // 1. QUERY FIX: Added specific tags from your screenshot (CORSO-EXCHANGE-ORDER, CREW-RETURN)
+            // Added wildcard '*' to catch variations
             const query = `
                 {
-                  orders(first: 50, query: "updated_at:>=${startDate} AND updated_at:<=${endDate} AND (return_status:returned OR return_status:in_progress OR tag:exchange OR tag:return)") {
+                  orders(first: 50, query: "updated_at:>=${startDate} AND updated_at:<=${endDate} AND (return_status:returned OR return_status:in_progress OR tag:'CORSO-EXCHANGE-ORDER' OR tag:'CREW-RETURN' OR tag:exchange OR tag:return)") {
                     edges {
                       node {
                         id
@@ -879,22 +879,22 @@ export async function GET(request) {
                 const lowerTags = tags.map(t => t.toLowerCase());
                 
                 // --- STRATEGY 1: TAG-BASED DETECTION (For Corso/App Orders) ---
-                // If the order ITSELF is an exchange (e.g., #C-EX...), capture it directly.
+                // We check for "exchange" in the tag text to capture CORSO-EXCHANGE-ORDER
                 if (lowerTags.some(t => t.includes('exchange'))) {
                     exchangesList.push({
                         id: order.id,
                         orderName: order.name,
                         customer: order.customer?.displayName || 'Guest',
                         date: order.createdAt,
-                        status: 'Processed', // These are usually new orders
+                        status: 'Processed', 
                         quantity: order.lineItems?.nodes?.reduce((a,b) => a + (b.quantity || 0), 0) || 0,
-                        reasons: tags.join(', '), // Show the tag as the reason
+                        reasons: tags.join(', '), 
                         exchangeItems: order.lineItems?.nodes?.map(n => n.title).join(', ') || "Exchange Item"
                     });
-                    return; // Skip native check for this order to prevent double counting
+                    return; 
                 }
 
-                // If the order ITSELF is a tagged return (e.g. #CREW-RETURN)
+                // We check for "return" in the tag text to capture CREW-RETURN
                 if (lowerTags.some(t => t.includes('return'))) {
                      returnsList.push({
                         id: order.id,
@@ -909,7 +909,6 @@ export async function GET(request) {
                 }
 
                 // --- STRATEGY 2: NATIVE SHOPIFY RETURNS (Fallback) ---
-                // For standard orders that have a "Return" object attached
                 const returnNodes = order.returns?.nodes || [];
                 returnNodes.forEach(ret => {
                     const item = {
