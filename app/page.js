@@ -53,6 +53,34 @@ const getCompareLabel = (range) => {
   return `vs prev ${range.toLowerCase()}`;
 }
 
+// --- HELPER: FILL DATE RANGE (Ensures X-Axis is correct) ---
+const fillDataWithDateRange = (dataMap, startDate, endDate, defaultObj) => {
+    if (!startDate || !endDate) return Object.values(dataMap);
+
+    const filledData = [];
+    // Append T12:00:00 to avoid timezone rolling the date back
+    let current = new Date(startDate + 'T12:00:00'); 
+    const end = new Date(endDate + 'T12:00:00');
+
+    while (current <= end) {
+        const dateStr = current.toISOString().split('T')[0];
+        
+        if (dataMap[dateStr]) {
+            filledData.push(dataMap[dateStr]);
+        } else {
+            // Create empty entry for missing day
+            filledData.push({
+                ...defaultObj,
+                dateObj: dateStr,
+                name: new Date(dateStr).toLocaleDateString('en-US', {month:'short', day:'numeric'}),
+            });
+        }
+        current.setDate(current.getDate() + 1);
+    }
+    return filledData;
+};
+
+
 // --- CHANGE 1: ATTRIBUTION PROGRESS BAR LOGIC ---
 const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
     // 1. Calculate Reality (Matched Attribution)
@@ -1391,6 +1419,7 @@ const DetailedReturnCard = ({ totalOrders, returnCount, exchangeCount, theme }) 
 // ==========================================
 const ShopifyTrendsChart = ({ data, theme }) => {
     const [metric, setMetric] = useState('Revenue'); // Options: Revenue, Orders, Returns, Exchanges
+    const [chartType, setChartType] = useState('bar');
 
     // Colors
     const colors = {
@@ -1409,42 +1438,74 @@ const ShopifyTrendsChart = ({ data, theme }) => {
                     <ShoppingBag className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-blue-500'}`} />
                     <h3 className="font-bold text-lg">Shopify Trends</h3>
                 </div>
-                {/* Metric Toggles */}
-                <div className="flex flex-wrap gap-2">
-                    {['Revenue', 'Orders', 'Returns', 'Exchanges'].map(m => (
-                        <button 
-                            key={m} 
-                            onClick={() => setMetric(m)}
-                            className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all
-                                ${metric === m 
-                                    ? (theme === 'cute' ? 'bg-pink-100 text-pink-700 border-pink-200' : 'bg-gray-900 text-white border-gray-900 dark:bg-gray-700') 
-                                    : 'text-gray-500 border-gray-200 hover:bg-gray-50'}
-                            `}
-                        >
-                            {m}
-                        </button>
-                    ))}
+                
+                <div className="flex flex-wrap items-center gap-4">
+                    {/* Chart Mode Toggle */}
+                    <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
+                        <button onClick={() => setChartType('bar')} className={`p-1.5 rounded-md ${chartType === 'bar' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><BarChart2 className="w-4 h-4" /></button>
+                        <button onClick={() => setChartType('area')} className={`p-1.5 rounded-md ${chartType === 'area' ? 'bg-white dark:bg-gray-600 shadow-sm' : 'text-gray-400'}`}><TrendingUp className="w-4 h-4" /></button>
+                    </div>
+                    
+                    <div className="hidden md:block w-px h-6 bg-gray-200 dark:bg-gray-700 mx-2"></div>
+
+                    {/* Metric Toggles */}
+                    <div className="flex flex-wrap gap-2">
+                        {['Revenue', 'Orders', 'Returns', 'Exchanges'].map(m => (
+                            <button 
+                                key={m} 
+                                onClick={() => setMetric(m)}
+                                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all
+                                    ${metric === m 
+                                        ? (theme === 'cute' ? 'bg-pink-100 text-pink-700 border-pink-200' : 'bg-gray-900 text-white border-gray-900 dark:bg-gray-700') 
+                                        : 'text-gray-500 border-gray-200 hover:bg-gray-50'}
+                                `}
+                            >
+                                {m}
+                            </button>
+                        ))}
+                    </div>
                 </div>
             </div>
 
             <div className="flex-1 min-h-[300px]">
                 <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'cute' ? '#fce7f3' : '#374151'} opacity={0.5} />
-                        <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} dy={10} />
-                        <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} tickFormatter={(val) => metric === 'Revenue' ? `$${val}` : val} />
-                        <Tooltip 
-                            cursor={{fill: theme === 'cute' ? '#fdf2f8' : '#1f2937'}}
-                            contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)' }}
-                        />
-                        <Bar 
-                            dataKey={metric} 
-                            fill={colors[metric]} 
-                            radius={[4, 4, 0, 0]} 
-                            barSize={20}
-                            name={metric}
-                        />
-                    </BarChart>
+                    {chartType === 'bar' ? (
+                        <BarChart data={data}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'cute' ? '#fce7f3' : '#374151'} opacity={0.5} />
+                            <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} dy={10} />
+                            <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} tickFormatter={(val) => metric === 'Revenue' ? `$${val}` : val} />
+                            <Tooltip 
+                                cursor={{fill: theme === 'cute' ? '#fdf2f8' : '#1f2937'}}
+                                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)' }}
+                            />
+                            <Bar 
+                                dataKey={metric} 
+                                fill={colors[metric]} 
+                                radius={[4, 4, 0, 0]} 
+                                barSize={20}
+                                name={metric}
+                            />
+                        </BarChart>
+                    ) : (
+                        <AreaChart data={data}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'cute' ? '#fce7f3' : '#374151'} opacity={0.5} />
+                            <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} dy={10} />
+                            <YAxis axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} tickFormatter={(val) => metric === 'Revenue' ? `$${val}` : val} />
+                            <Tooltip 
+                                cursor={{fill: theme === 'cute' ? '#fdf2f8' : '#1f2937'}}
+                                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)' }}
+                            />
+                            <Area 
+                                type="monotone" 
+                                dataKey={metric} 
+                                stroke={colors[metric]} 
+                                fill={colors[metric]} 
+                                fillOpacity={0.2} 
+                                strokeWidth={3}
+                                name={metric}
+                            />
+                        </AreaChart>
+                    )}
                 </ResponsiveContainer>
             </div>
         </div>
@@ -1574,20 +1635,28 @@ export default function Home() {
 
 // Process data based on toggles for Graph (SHOPIFY EXCLUDED)
   const processedData = useMemo(() => {
-    if (!apiData.trend) return [];
-    return apiData.trend.map(day => {
-      let s = 0, r = 0, c = 0;
-      
-      if (toggles.facebook) { s += day.facebook?.spend || 0; r += day.facebook?.revenue || 0; c += day.facebook?.conversions || 0; }
-      if (toggles.google) { s += day.google?.spend || 0; r += day.google?.revenue || 0; c += day.google?.conversions || 0; }
-      if (toggles.pinterest) { s += day.pinterest?.spend || 0; r += day.pinterest?.revenue || 0; c += day.pinterest?.conversions || 0; }
-      if (toggles.klaviyo) { r += day.klaviyo?.revenue || 0; c += day.klaviyo?.conversions || 0; }
+    // 1. Process raw API data
+    const rawDataMap = {};
+    if (apiData.trend) {
+        apiData.trend.forEach(day => {
+            let s = 0, r = 0, c = 0;
+            if (toggles.facebook) { s += day.facebook?.spend || 0; r += day.facebook?.revenue || 0; c += day.facebook?.conversions || 0; }
+            if (toggles.google) { s += day.google?.spend || 0; r += day.google?.revenue || 0; c += day.google?.conversions || 0; }
+            if (toggles.pinterest) { s += day.pinterest?.spend || 0; r += day.pinterest?.revenue || 0; c += day.pinterest?.conversions || 0; }
+            if (toggles.klaviyo) { r += day.klaviyo?.revenue || 0; c += day.klaviyo?.conversions || 0; }
+            const roas = s > 0 ? (r / s).toFixed(2) : 0;
+            
+            // Map by date string key from backend (usually dateObj or similar)
+            // Assuming apiData.trend has a 'dateObj' like YYYY-MM-DD
+            const key = day.dateObj || day.date; 
+            rawDataMap[key] = { name: day.name, spend: s, revenue: r, conversions: c, roas: Number(roas) };
+        });
+    }
 
-      // Blended ROAS for graph point: (Total Rev / Total Spend)
-      const roas = s > 0 ? (r / s).toFixed(2) : 0;
-      
-      return { name: day.name, spend: s, revenue: r, conversions: c, roas: Number(roas) };
-    });
+    // 2. FILL THE GAPS using the helper
+    const defaultVal = { spend: 0, revenue: 0, conversions: 0, roas: 0 };
+    return fillDataWithDateRange(rawDataMap, apiData.dateRange?.start, apiData.dateRange?.end, defaultVal);
+
   }, [apiData, toggles]);
 
   // CHANGE 2: AGGREGATE SHOPIFY DATA FOR NEW CHART
@@ -1599,7 +1668,7 @@ export default function Home() {
           if (!dayMap[dateStr]) {
               dayMap[dateStr] = { 
                   name: new Date(dateStr).toLocaleDateString('en-US', {month:'short', day:'numeric'}), 
-                  dateObj: new Date(dateStr),
+                  dateObj: dateStr, // Keep clean ISO string for sorting/filling
                   Revenue: 0, Orders: 0, Returns: 0, Exchanges: 0 
               };
           }
@@ -1627,8 +1696,11 @@ export default function Home() {
           dayMap[d].Exchanges += 1;
       });
 
-      return Object.values(dayMap).sort((a,b) => a.dateObj - b.dateObj);
-  }, [apiData.shopify]);
+      // 4. FILL GAPS FOR X-AXIS CONSISTENCY
+      const defaultVal = { Revenue: 0, Orders: 0, Returns: 0, Exchanges: 0 };
+      return fillDataWithDateRange(dayMap, apiData.dateRange?.start, apiData.dateRange?.end, defaultVal);
+
+  }, [apiData.shopify, apiData.dateRange]);
 
   // Aggregate totals for the individual platform cards (The Bottom Cards)
   const platformTotals = useMemo(() => {
