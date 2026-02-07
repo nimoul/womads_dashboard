@@ -4,7 +4,7 @@
 // 🔧 DEBUG TOGGLE
 // Set to 'true' to show JSON download, Campaign IDs and Inspector
 // Set to 'false' to hide them for a cleaner UI
-const ENABLE_DEBUG_MODE = false;
+const ENABLE_DEBUG_MODE = true;
 // ==========================================
 
 import React, { useState, useMemo, useEffect } from 'react';
