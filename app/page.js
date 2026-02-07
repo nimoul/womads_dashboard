@@ -12,7 +12,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area, Line, ComposedChart, Legend, Rectangle, PieChart, Pie, Cell
 } from 'recharts';
 import { 
-  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown, ShoppingBag, MousePointer, ChevronLeft, ChevronRight, User, Eye, Package, AlertCircle, CheckCircle2, HelpCircle, BrainCircuit, Leaf
+  ArrowUpRight, ArrowDownRight, Facebook, Search, Activity, DollarSign, ShoppingCart, CreditCard, Target, Terminal, Loader2, Moon, Sun, Download, ChevronDown, ChevronUp, Lock, BarChart2, TrendingUp, Calendar, X, Heart, LogOut, Pin, Mail, FileJson, Bug, Play, ToggleLeft, ToggleRight, CheckSquare, Square, ArrowUpDown, ShoppingBag, MousePointer, ChevronLeft, ChevronRight, User, Eye, Package, AlertCircle, CheckCircle2, HelpCircle, BrainCircuit, Leaf, RefreshCw
 } from 'lucide-react';
 
 // --- HELPERS ---
@@ -53,7 +53,7 @@ const getCompareLabel = (range) => {
   return `vs prev ${range.toLowerCase()}`;
 }
 
-// --- HELPER: FILL DATE RANGE (Ensures X-Axis is correct) ---
+// --- HELPER: FILL DATE RANGE (FIXED FOR TIMEZONE GAP) ---
 const fillDataWithDateRange = (dataMap, startDate, endDate, defaultObj) => {
     if (!startDate || !endDate) return Object.values(dataMap);
 
@@ -66,13 +66,19 @@ const fillDataWithDateRange = (dataMap, startDate, endDate, defaultObj) => {
         const dateStr = current.toISOString().split('T')[0];
         
         if (dataMap[dateStr]) {
-            filledData.push(dataMap[dateStr]);
+            // FIX: Re-generate the name property to ensure it uses the T12:00:00 logic
+            // even if the existing object had a bad name
+            filledData.push({
+                ...dataMap[dateStr],
+                name: new Date(dateStr + 'T12:00:00').toLocaleDateString('en-US', {month:'short', day:'numeric'})
+            });
         } else {
             // Create empty entry for missing day
             filledData.push({
                 ...defaultObj,
                 dateObj: dateStr,
-                name: new Date(dateStr).toLocaleDateString('en-US', {month:'short', day:'numeric'}),
+                // FIX: Append T12:00:00 so new Date() doesn't treat it as UTC midnight and roll back
+                name: new Date(dateStr + 'T12:00:00').toLocaleDateString('en-US', {month:'short', day:'numeric'}),
             });
         }
         current.setDate(current.getDate() + 1);
@@ -81,7 +87,7 @@ const fillDataWithDateRange = (dataMap, startDate, endDate, defaultObj) => {
 };
 
 
-// --- CHANGE 1: ATTRIBUTION PROGRESS BAR LOGIC ---
+// --- ATTRIBUTION PROGRESS BAR LOGIC ---
 const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
     // 1. Calculate Reality (Matched Attribution)
     const matchedStats = useMemo(() => {
@@ -1526,6 +1532,9 @@ export default function Home() {
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
+  
+  // NEW: Refresh Trigger
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const [toggles, setToggles] = useState({
       facebook: true,
@@ -1608,7 +1617,7 @@ export default function Home() {
       finally { setLoading(false); }
     };
     fetchData();
-  }, [timeRange, isAuthenticated, authToken, customStart, customEnd]);
+  }, [timeRange, isAuthenticated, authToken, customStart, customEnd, refreshKey]); // ADDED refreshKey dependency
 
   const handleLoginSuccess = (token) => {
     setAuthToken(token);
@@ -1648,8 +1657,11 @@ export default function Home() {
             
             // Map by date string key from backend (usually dateObj or similar)
             // Assuming apiData.trend has a 'dateObj' like YYYY-MM-DD
-            const key = day.dateObj || day.date; 
-            rawDataMap[key] = { name: day.name, spend: s, revenue: r, conversions: c, roas: Number(roas) };
+            const key = day.dateObj || day.dateObj; 
+            rawDataMap[key] = { 
+                name: new Date(key + 'T12:00:00').toLocaleDateString('en-US', {month:'short', day:'numeric'}), // Fix here too
+                spend: s, revenue: r, conversions: c, roas: Number(roas) 
+            };
         });
     }
 
@@ -1667,7 +1679,8 @@ export default function Home() {
       const initDay = (dateStr) => {
           if (!dayMap[dateStr]) {
               dayMap[dateStr] = { 
-                  name: new Date(dateStr).toLocaleDateString('en-US', {month:'short', day:'numeric'}), 
+                  // FIX: Use T12:00:00 to prevent timezone rollback
+                  name: new Date(dateStr + 'T12:00:00').toLocaleDateString('en-US', {month:'short', day:'numeric'}), 
                   dateObj: dateStr, // Keep clean ISO string for sorting/filling
                   Revenue: 0, Orders: 0, Returns: 0, Exchanges: 0 
               };
@@ -1859,6 +1872,13 @@ export default function Home() {
                  {theme === 'dark' && <Heart className="w-5 h-5" />}
                  {theme === 'cute' && <Sun className="w-5 h-5" />}
                </button>
+               {/* NEW REFRESH BUTTON */}
+               <button onClick={() => setRefreshKey(k => k + 1)} className={`p-2 rounded-full border shadow-sm 
+                 ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400 hover:text-pink-600' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700'}
+               `}>
+                 <RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />
+               </button>
+               
                <button onClick={handleLogout} className={`p-2 rounded-full border shadow-sm hover:bg-red-50 dark:hover:bg-red-900/20 group
                  ${theme === 'cute' ? 'bg-white border-pink-200 text-pink-400' : 'bg-white border-gray-200 dark:bg-gray-800 dark:border-gray-700 text-gray-500'}
                `}><LogOut className="w-5 h-5 group-hover:text-red-500" /></button>
