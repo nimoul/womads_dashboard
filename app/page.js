@@ -1278,7 +1278,6 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
 
 
 
-
 export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -1299,6 +1298,7 @@ export default function Home() {
   });
     
   const [chartType, setChartType] = useState('bar'); 
+  // 🔥 FIX: Added 'const' keyword here
   const [apiData, setApiData] = useState({ 
       trend: [], 
       campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [], klaviyoDiagnostics: {} }, 
@@ -1721,26 +1721,24 @@ export default function Home() {
               {/* GRID: AD PLATFORMS & SHOPIFY ORDERS TABLE */}
               <div className="grid grid-cols-1 gap-8 mb-8">
                   
-                  {/* === NEW: SHOPIFY ORDERS TABLE (UNDER GRAPH, ABOVE FACEBOOK) === */}
-                  {apiData.shopify && apiData.shopify.orders && apiData.shopify.orders.length > 0 && (
-                      <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                        <div className="flex items-center space-x-2 mb-6">
-                            <ShoppingBag className={`w-5 h-5 ${theme === 'cute' ? 'text-emerald-500' : 'text-emerald-500'}`} />
-                            <h3 className="font-bold">Recent Shopify Orders</h3>
-                        </div>
-                        <ShopifyOrdersTable orders={apiData.shopify.orders} theme={theme} />
-                      </div>
-                  )}
-
+                  {/* === SHOPIFY ORDERS TABLE === */}
+                  {/* 🔥 FIX: ALWAYS RENDER SHOPIFY TABLE CONTAINER (Removed the early return null) */}
+                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                    <div className="flex items-center space-x-2 mb-6">
+                        <ShoppingBag className={`w-5 h-5 ${theme === 'cute' ? 'text-emerald-500' : 'text-emerald-500'}`} />
+                        <h3 className="font-bold">Recent Shopify Orders</h3>
+                    </div>
+                    <ShopifyOrdersTable orders={apiData.shopify.orders} theme={theme} />
+                  </div>
 
                   {/* 🔥 NEW: RETURNS & EXCHANGES WIDGET (INSERT HERE) */}
+                  {/* 🔥 FIX: Always render this widget to see debug data even if empty */}
                   <ReturnsExchangesWidget 
                       returns={apiData.shopify?.returns} 
                       exchanges={apiData.shopify?.exchanges} 
                       theme={theme} 
                   />
                     
-
                   <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.facebook} theme={theme} />
