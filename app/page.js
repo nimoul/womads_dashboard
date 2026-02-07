@@ -1200,7 +1200,7 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
         return Object.values(dayMap).sort((a, b) => a._sortKey - b._sortKey);
     }, [allItems]);
 
-    if (allItems.length === 0) return null;
+    //if (allItems.length === 0) return null;
 
     return (
         <div className={`grid grid-cols-1 lg:grid-cols-2 gap-6 p-6 rounded-3xl border shadow-sm mb-8
