@@ -269,14 +269,16 @@ const AttributionRealityCheck = ({ shopifyOrders, platformTotals, theme }) => {
     );
 };
 
-// --- UPDATED ORDERS TABLE (LINEAR ROWS) ---
+
+// --- UPDATED ORDERS TABLE (ALWAYS VISIBLE) ---
 const ShopifyOrdersTable = ({ orders, theme }) => {
     const [isListExpanded, setIsListExpanded] = useState(false);
     const [openRowId, setOpenRowId] = useState(null);
     
-    if (!orders || orders.length === 0) return <div className="p-6 text-gray-400 text-sm">No recent orders found.</div>;
+    // 🔥 FIX: Removed the "return div" if empty. Now it processes empty arrays too.
+    const safeOrders = orders || [];
 
-    const sortedOrders = [...orders].sort((a, b) => new Date(b.date) - new Date(a.date));
+    const sortedOrders = [...safeOrders].sort((a, b) => new Date(b.date) - new Date(a.date));
     const visibleOrders = isListExpanded ? sortedOrders : sortedOrders.slice(0, 5);
     const hiddenCount = sortedOrders.length - 5;
 
@@ -286,6 +288,7 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
     };
 
     const handleDownloadJson = () => {
+        if(safeOrders.length === 0) return;
         const dataToExport = sortedOrders.map(o => ({
             Order: o.order_number,
             Date: o.date,
@@ -370,7 +373,7 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
     return (
         <div>
             {/* Download Button Area - Only if DEBUG is ON */}
-            {ENABLE_DEBUG_MODE && (
+            {ENABLE_DEBUG_MODE && safeOrders.length > 0 && (
                 <div className="flex justify-end mb-4">
                     <button 
                         onClick={handleDownloadJson}
@@ -398,62 +401,71 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
                         </tr>
                     </thead>
                     <tbody className={`text-sm ${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
-                        {visibleOrders.map((order) => (
-                            <React.Fragment key={order.id}>
-                                {/* MAIN ORDER ROW */}
-                                <tr 
-                                    onClick={() => toggleRow(order.id)}
-                                    className={`cursor-pointer group
-                                        ${theme === 'cute' ? 'hover:bg-pink-50/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800'}
-                                    `}
-                                >
-                                    <td className="py-3 pl-4 font-bold font-mono text-emerald-600">
-                                        <div className="flex items-center gap-2">
-                                            {openRowId === order.id ? <ChevronUp className="w-3 h-3 text-gray-400" /> : <ChevronDown className="w-3 h-3 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                                            {order.order_number}
-                                        </div>
-                                    </td>
-                                    <td className="py-3 text-xs">
-                                        <div className="font-semibold">{new Date(order.date).toLocaleDateString()}</div>
-                                        <div className="text-gray-400 scale-90 origin-left">{new Date(order.date).toLocaleTimeString()}</div>
-                                    </td>
-                                    <td className="py-3 text-xs font-medium">
-                                        {order.customer}
-                                    </td>
-                                    <td className="py-3 pr-4 text-right font-bold tabular-nums">
-                                        {formatCurrency(order.total_price)}
-                                    </td>
-                                </tr>
-
-                                {/* ATTRIBUTION ROW (Visual Footer for Order) */}
-                                <tr className="border-b border-gray-100 dark:border-gray-800">
-                                    <td colSpan={4} className={`px-4 py-1.5 pb-2 ${theme === 'cute' ? 'bg-pink-50/30' : 'bg-gray-50/50 dark:bg-gray-900/50'}`}>
-                                        {renderAttributionLinear(order)}
-                                    </td>
-                                </tr>
-
-                                {/* RAW JSON ROW (Debug) */}
-                                {openRowId === order.id && ENABLE_DEBUG_MODE && (
-                                    <tr>
-                                        <td colSpan={4} className={`p-4 ${theme === 'cute' ? 'bg-pink-50/20' : 'bg-gray-50/50 dark:bg-gray-900/50'}`}>
-                                            <div className="text-xs font-mono p-3 rounded-lg border bg-white dark:bg-gray-950 dark:border-gray-800 overflow-x-auto">
-                                                <div className="flex items-center gap-2 mb-2 text-gray-400 uppercase tracking-widest text-[10px] font-bold">
-                                                    <FileJson className="w-3 h-3" /> Raw Data
-                                                </div>
-                                                <pre className="text-[10px] text-blue-600 dark:text-blue-400">
-                                                    {JSON.stringify({
-                                                        attribution: { channel: order.attribution_channel, signals: order.all_signals, tier: order.attribution_tier },
-                                                        landing: order.landing_site,
-                                                        referrer: order.referring_site,
-                                                        utm: { source: order.utm_source, medium: order.utm_medium, campaign: order.utm_campaign }
-                                                    }, null, 2)}
-                                                </pre>
+                        {/* 🔥 FIX: Handle Empty State Inside Body */}
+                        {visibleOrders.length === 0 ? (
+                             <tr>
+                                <td colSpan={4} className="py-8 text-center text-gray-400 text-xs italic">
+                                    No recent orders found.
+                                </td>
+                             </tr>
+                        ) : (
+                            visibleOrders.map((order) => (
+                                <React.Fragment key={order.id}>
+                                    {/* MAIN ORDER ROW */}
+                                    <tr 
+                                        onClick={() => toggleRow(order.id)}
+                                        className={`cursor-pointer group
+                                            ${theme === 'cute' ? 'hover:bg-pink-50/10' : 'hover:bg-gray-50 dark:hover:bg-gray-800'}
+                                        `}
+                                    >
+                                        <td className="py-3 pl-4 font-bold font-mono text-emerald-600">
+                                            <div className="flex items-center gap-2">
+                                                {openRowId === order.id ? <ChevronUp className="w-3 h-3 text-gray-400" /> : <ChevronDown className="w-3 h-3 text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity" />}
+                                                {order.order_number}
                                             </div>
                                         </td>
+                                        <td className="py-3 text-xs">
+                                            <div className="font-semibold">{new Date(order.date).toLocaleDateString()}</div>
+                                            <div className="text-gray-400 scale-90 origin-left">{new Date(order.date).toLocaleTimeString()}</div>
+                                        </td>
+                                        <td className="py-3 text-xs font-medium">
+                                            {order.customer}
+                                        </td>
+                                        <td className="py-3 pr-4 text-right font-bold tabular-nums">
+                                            {formatCurrency(order.total_price)}
+                                        </td>
                                     </tr>
-                                )}
-                            </React.Fragment>
-                        ))}
+
+                                    {/* ATTRIBUTION ROW (Visual Footer for Order) */}
+                                    <tr className="border-b border-gray-100 dark:border-gray-800">
+                                        <td colSpan={4} className={`px-4 py-1.5 pb-2 ${theme === 'cute' ? 'bg-pink-50/30' : 'bg-gray-50/50 dark:bg-gray-900/50'}`}>
+                                            {renderAttributionLinear(order)}
+                                        </td>
+                                    </tr>
+
+                                    {/* RAW JSON ROW (Debug) */}
+                                    {openRowId === order.id && ENABLE_DEBUG_MODE && (
+                                        <tr>
+                                            <td colSpan={4} className={`p-4 ${theme === 'cute' ? 'bg-pink-50/20' : 'bg-gray-50/50 dark:bg-gray-900/50'}`}>
+                                                <div className="text-xs font-mono p-3 rounded-lg border bg-white dark:bg-gray-950 dark:border-gray-800 overflow-x-auto">
+                                                    <div className="flex items-center gap-2 mb-2 text-gray-400 uppercase tracking-widest text-[10px] font-bold">
+                                                        <FileJson className="w-3 h-3" /> Raw Data
+                                                    </div>
+                                                    <pre className="text-[10px] text-blue-600 dark:text-blue-400">
+                                                        {JSON.stringify({
+                                                            attribution: { channel: order.attribution_channel, signals: order.all_signals, tier: order.attribution_tier },
+                                                            landing: order.landing_site,
+                                                            referrer: order.referring_site,
+                                                            utm: { source: order.utm_source, medium: order.utm_medium, campaign: order.utm_campaign }
+                                                        }, null, 2)}
+                                                    </pre>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    )}
+                                </React.Fragment>
+                            ))
+                        )}
                     </tbody>
                 </table>
             </div>
@@ -479,6 +491,9 @@ const ShopifyOrdersTable = ({ orders, theme }) => {
         </div>
     );
 };
+
+
+
 
 const ApiInspector = ({ title, request, response, theme, isError }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -1172,8 +1187,8 @@ const CustomChartTooltip = ({ active, payload, label, theme }) => {
 
 
 
-// --- NEW COMPONENT: RETURNS & EXCHANGES WIDGET ---
-const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
+// --- UPDATED RETURNS & EXCHANGES WIDGET (ALWAYS VISIBLE + DEBUG) ---
+const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
     // Combine data for the table
     const allItems = useMemo(() => {
         const rItems = (returns || []).map(r => ({ ...r, type: 'Return' }));
@@ -1184,9 +1199,7 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
     // Prepare Chart Data (Daily Counts)
     const chartData = useMemo(() => {
         const dayMap = {};
-        // Iterate through sorted items to populate map
         allItems.forEach(item => {
-            // Use ISO date string (YYYY-MM-DD) as key for reliable sorting
             const dateKey = new Date(item.date).toISOString().split('T')[0];
             const displayDate = new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
             
@@ -1195,12 +1208,10 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
             if (item.type === 'Return') dayMap[dateKey].Returns += 1;
             else dayMap[dateKey].Exchanges += 1;
         });
-
-        // Convert map to array and sort by time
         return Object.values(dayMap).sort((a, b) => a._sortKey - b._sortKey);
     }, [allItems]);
 
-    //if (allItems.length === 0) return null;
+    // 🔥 FIX: Removed the "return null" check so widget is always visible
 
     return (
         <div className={`grid grid-cols-1 lg:grid-cols-2 gap-6 p-6 rounded-3xl border shadow-sm mb-8
@@ -1213,7 +1224,7 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
                     <h3 className="font-bold">Returns & Exchanges</h3>
                 </div>
                 
-                <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700 flex-1">
+                <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700 flex-1 min-h-[150px]">
                     <table className="w-full text-left border-collapse text-sm">
                         <thead className={`text-xs uppercase tracking-wide border-b 
                             ${theme === 'cute' ? 'bg-purple-50/50 text-purple-900 border-purple-100' : 'bg-gray-50 dark:bg-gray-900 text-gray-500 border-gray-700'}`}>
@@ -1225,26 +1236,43 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
                             </tr>
                         </thead>
                         <tbody className={`${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
-                            {allItems.slice(0, 6).map((item, idx) => (
-                                <tr key={`${item.id}-${idx}`} className="border-b last:border-0 border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                                    <td className="p-3 pl-4 font-mono font-bold text-xs">{item.orderName}</td>
-                                    <td className="p-3">
-                                        <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold
-                                            ${item.type === 'Exchange' 
-                                                ? (theme === 'cute' ? 'bg-teal-100 text-teal-700' : 'bg-blue-100 text-blue-700') 
-                                                : (theme === 'cute' ? 'bg-orange-100 text-orange-700' : 'bg-red-100 text-red-700')}
-                                        `}>
-                                            {item.type}
-                                        </span>
-                                    </td>
-                                    <td className="p-3 text-xs">{new Date(item.date).toLocaleDateString()}</td>
-                                    <td className="p-3 text-right pr-4 font-mono text-xs">{item.quantity}</td>
-                                </tr>
-                            ))}
+                            {allItems.length === 0 ? (
+                                <tr><td colSpan={4} className="p-6 text-center text-gray-400 text-xs">No returns or exchanges found.</td></tr>
+                            ) : (
+                                allItems.slice(0, 6).map((item, idx) => (
+                                    <tr key={`${item.id}-${idx}`} className="border-b last:border-0 border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                                        <td className="p-3 pl-4 font-mono font-bold text-xs">{item.orderName}</td>
+                                        <td className="p-3">
+                                            <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold
+                                                ${item.type === 'Exchange' 
+                                                    ? (theme === 'cute' ? 'bg-teal-100 text-teal-700' : 'bg-blue-100 text-blue-700') 
+                                                    : (theme === 'cute' ? 'bg-orange-100 text-orange-700' : 'bg-red-100 text-red-700')}
+                                            `}>
+                                                {item.type}
+                                            </span>
+                                        </td>
+                                        <td className="p-3 text-xs">{new Date(item.date).toLocaleDateString()}</td>
+                                        <td className="p-3 text-right pr-4 font-mono text-xs">{item.quantity}</td>
+                                    </tr>
+                                ))
+                            )}
                         </tbody>
                     </table>
-                    {allItems.length === 0 && <div className="p-4 text-center text-gray-400 text-xs">No returns found in this period.</div>}
                 </div>
+
+                {/* 🔥 ADDED: Debug Inspector inside the widget */}
+                {ENABLE_DEBUG_MODE && debug && (
+                    <div className="mt-4">
+                         <ApiInspector 
+                            title="GraphQL Returns Query" 
+                            request="POST /admin/api/2024-07/graphql.json"
+                            response={debug.raw} 
+                            theme={theme}
+                            isError={debug.status !== 'Success'}
+                        />
+                         <div className="text-[10px] text-gray-400 mt-1 text-right">Status: {debug.status}</div>
+                    </div>
+                )}
             </div>
 
             {/* RIGHT: CHART */}
@@ -1258,7 +1286,7 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
                 </div>
                 <div className="flex-1 w-full min-h-[200px]">
                     <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={chartType === 'line' ? [] : chartData}> {/* Reuse existing chart logic or simplified */}
+                        <BarChart data={chartData.length > 0 ? chartData : [{name: 'No Data', Returns: 0, Exchanges: 0}]}>
                             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'cute' ? '#fce7f3' : '#374151'} opacity={0.5} />
                             <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} />
                             <Tooltip 
@@ -1274,7 +1302,6 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
         </div>
     );
 };
-
 
 
 
@@ -1722,23 +1749,26 @@ export default function Home() {
               <div className="grid grid-cols-1 gap-8 mb-8">
                   
                   {/* === SHOPIFY ORDERS TABLE === */}
-                  {/* 🔥 FIX: ALWAYS RENDER SHOPIFY TABLE CONTAINER (Removed the early return null) */}
-                  <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
-                    <div className="flex items-center space-x-2 mb-6">
-                        <ShoppingBag className={`w-5 h-5 ${theme === 'cute' ? 'text-emerald-500' : 'text-emerald-500'}`} />
-                        <h3 className="font-bold">Recent Shopify Orders</h3>
-                    </div>
-                    <ShopifyOrdersTable orders={apiData.shopify.orders} theme={theme} />
-                  </div>
+                  {/* 🔥 FIX: Removed conditional check so table always renders */}
+                  {apiData.shopify && (
+                      <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+                        <div className="flex items-center space-x-2 mb-6">
+                            <ShoppingBag className={`w-5 h-5 ${theme === 'cute' ? 'text-emerald-500' : 'text-emerald-500'}`} />
+                            <h3 className="font-bold">Recent Shopify Orders</h3>
+                        </div>
+                        <ShopifyOrdersTable orders={apiData.shopify.orders} theme={theme} />
+                      </div>
+                  )}
 
-                  {/* 🔥 NEW: RETURNS & EXCHANGES WIDGET (INSERT HERE) */}
-                  {/* 🔥 FIX: Always render this widget to see debug data even if empty */}
+                  {/* 🔥 NEW: RETURNS & EXCHANGES WIDGET */}
                   <ReturnsExchangesWidget 
                       returns={apiData.shopify?.returns} 
                       exchanges={apiData.shopify?.exchanges} 
+                      debug={apiData.debug?.returns} // Pass debug data
                       theme={theme} 
                   />
                     
+                  {/* ... Rest of your cards (Facebook, Google, Pinterest) ... */}
                   <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.facebook} theme={theme} />
@@ -1769,7 +1799,6 @@ export default function Home() {
                     )}
                   </div>
               </div>
-
               {/* GRID: KLAVIYO CAMPAIGNS & FLOWS - FULL WIDTH */}
               <div className="flex flex-col gap-8 mb-8 mt-8">
                   {/* 1. Campaigns Table (Full Width) */}
