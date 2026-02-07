@@ -345,7 +345,7 @@ export async function GET(request) {
       try {
         const headers = { 'Authorization': `Bearer ${pinToken}`, 'Content-Type': 'application/json' };
 
-        // --- 1. Get Account-Level Trend (Chart Data) ---
+        // --- 1. Get Account-Level Trend ---
         const baseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/analytics`;
         const params = new URLSearchParams({ start_date: startDate, end_date: endDate, columns: 'SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', granularity: 'DAY' });
         
@@ -357,43 +357,41 @@ export async function GET(request) {
             return null; 
         }
         
-        // --- 2. Get Campaign IDs (Pre-requisite step) ---
-        // Pinterest requires us to provide IDs to get campaign-level analytics.
+        // --- 2. Get Campaign IDs ---
         const listUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns`;
-        // Fetch top 50 campaigns (ACTIVE, PAUSED, or ARCHIVED) to ensure we cover the requested data
         const listParams = new URLSearchParams({ page_size: 50, entity_statuses: 'ACTIVE,PAUSED,ARCHIVED' });
         
         const listRes = await fetch(`${listUrl}?${listParams.toString()}`, { headers });
         const listJson = await listRes.json();
-        
-        // Extract IDs from the list response
         const campaignIds = listJson.items?.map(c => c.id) || [];
 
         if (campaignIds.length === 0) {
              debugLog.pinterest.status = 'Success (No Campaigns Found)';
-             // Return empty campaigns array but valid trend data
              return { trend: json || [], campaigns: [] };
         }
 
-        // --- 3. Get Campaign Analytics (Using the IDs we found) ---
+        // --- 3. Get Campaign Analytics ---
         const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
+        // FIX: Changed CAMPAIGN_STATUS to CAMPAIGN_ENTITY_STATUS
         const campParams = new URLSearchParams({ 
             start_date: startDate, 
             end_date: endDate, 
-            campaign_ids: campaignIds.join(','), // <--- THIS WAS MISSING
-            columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', 
+            campaign_ids: campaignIds.join(','), 
+            columns: 'CAMPAIGN_NAME,CAMPAIGN_ID,CAMPAIGN_ENTITY_STATUS,SPEND_IN_MICRO_DOLLAR,TOTAL_CLICKTHROUGH,TOTAL_IMPRESSION,TOTAL_CONVERSIONS,TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR', 
             granularity: 'TOTAL' 
         });
         
         const campRes = await fetch(`${campBaseUrl}?${campParams.toString()}`, { headers });
         const campJson = await campRes.json();
 
-        // 🔧 DEBUG CAPTURE
         debugLog.pinterest.rawCampaignData = campJson; 
         debugLog.pinterest.requestUrl = `${campBaseUrl}?${campParams.toString()}`;
 
-        // Ensure we return an array
-        const validCampaigns = Array.isArray(campJson) ? campJson : [];
+        // FIX: Map CAMPAIGN_ENTITY_STATUS back to CAMPAIGN_STATUS so the rest of your app works
+        const validCampaigns = Array.isArray(campJson) ? campJson.map(c => ({
+            ...c,
+            CAMPAIGN_STATUS: c.CAMPAIGN_ENTITY_STATUS
+        })) : [];
 
         debugLog.pinterest.status = 'Success';
         return { trend: json || [], campaigns: validCampaigns };
