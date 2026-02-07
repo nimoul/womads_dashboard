@@ -1593,13 +1593,30 @@ export default function Home() {
                     <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.facebook} theme={theme} />
                   </div>
+
                   <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Search className={`w-5 h-5 ${theme === 'cute' ? 'text-orange-500' : 'text-orange-600'}`} /><h3 className="font-bold">Google Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.google} theme={theme} />
                   </div>
+
+                  {/* PINTEREST SECTION WITH DEBUG INSPECTOR */}
                   <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Pin className={`w-5 h-5 ${theme === 'cute' ? 'text-pink-500' : 'text-red-600'}`} /><h3 className="font-bold">Pinterest Ads</h3></div>
                     <CampaignTable data={apiData.campaigns.pinterest} theme={theme} />
+
+                    {/* 🔧 ADDED: Raw Pinterest API Inspector */}
+                    {ENABLE_DEBUG_MODE && apiData.debug?.pinterest?.rawCampaignData && (
+                        <div className="mt-6 border-t pt-4 border-dashed border-gray-200 dark:border-gray-700">
+                             <div className="text-xs font-bold uppercase text-gray-400 mb-2">Debug Data Source</div>
+                             <ApiInspector 
+                                title="Raw Pinterest API Response" 
+                                request={apiData.debug.pinterest.requestUrl || "GET /campaigns/analytics"}
+                                response={apiData.debug.pinterest.rawCampaignData} 
+                                theme={theme}
+                                isError={!Array.isArray(apiData.debug.pinterest.rawCampaignData)}
+                            />
+                        </div>
+                    )}
                   </div>
               </div>
 
