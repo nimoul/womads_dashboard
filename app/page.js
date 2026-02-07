@@ -1299,7 +1299,7 @@ export default function Home() {
   });
     
   const [chartType, setChartType] = useState('bar'); 
-const [apiData, setApiData] = useState({ 
+  const [apiData, setApiData] = useState({ 
       trend: [], 
       campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [], klaviyoDiagnostics: {} }, 
       // Update shopify structure to include returns/exchanges arrays
