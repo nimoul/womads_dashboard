@@ -985,16 +985,16 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
               // Custom Logic for Status: Active/Live should always be "less" (first) in ascending
               if (sortConfig.key === 'status') {
                   const prioritize = ['active', 'live', 'enabled', 'sent'];
-                  const aStatus = (a.status || '').toLowerCase();
-                  const bStatus = (b.status || '').toLowerCase();
+                  // SAFER: Force string conversion before lowercase
+                  const aStatus = String(a.status || '').toLowerCase();
+                  const bStatus = String(b.status || '').toLowerCase();
+                  
                   const aPriority = prioritize.includes(aStatus) ? 0 : 1;
                   const bPriority = prioritize.includes(bStatus) ? 0 : 1;
                   
-                  // If priorities differ, sort by priority
                   if (aPriority !== bPriority) {
                       return sortConfig.direction === 'asc' ? aPriority - bPriority : bPriority - aPriority;
                   }
-                  // If same priority, fall back to alphabetical
                   if (aStatus < bStatus) return sortConfig.direction === 'asc' ? -1 : 1;
                   if (aStatus > bStatus) return sortConfig.direction === 'asc' ? 1 : -1;
                   return 0;
@@ -1004,7 +1004,7 @@ const CampaignTable = ({ data, theme, isKlaviyo, isFlow }) => {
               let aValue = a[sortConfig.key];
               let bValue = b[sortConfig.key];
 
-              // Handle Strings (case insensitive)
+              // Handle Strings (case insensitive) - SAFER CHECK
               if (typeof aValue === 'string') aValue = aValue.toLowerCase();
               if (typeof bValue === 'string') bValue = bValue.toLowerCase();
 
