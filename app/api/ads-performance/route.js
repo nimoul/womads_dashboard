@@ -352,6 +352,7 @@ export async function GET(request) {
         const res = await fetch(`${baseUrl}?${params.toString()}`, { headers });
         const json = await res.json();
         
+        // Safety check
         if (json.code || json.message || !Array.isArray(json)) { 
             debugLog.pinterest.status = json.message || 'API Error (Trend)'; 
             return null; 
@@ -372,7 +373,6 @@ export async function GET(request) {
 
         // --- 3. Get Campaign Analytics ---
         const campBaseUrl = `https://api.pinterest.com/v5/ad_accounts/${pinAdAccountId}/campaigns/analytics`;
-        // FIX: Changed CAMPAIGN_STATUS to CAMPAIGN_ENTITY_STATUS
         const campParams = new URLSearchParams({ 
             start_date: startDate, 
             end_date: endDate, 
@@ -387,11 +387,39 @@ export async function GET(request) {
         debugLog.pinterest.rawCampaignData = campJson; 
         debugLog.pinterest.requestUrl = `${campBaseUrl}?${campParams.toString()}`;
 
-        // FIX: Map CAMPAIGN_ENTITY_STATUS back to CAMPAIGN_STATUS so the rest of your app works
-        const validCampaigns = Array.isArray(campJson) ? campJson.map(c => ({
-            ...c,
-            CAMPAIGN_STATUS: c.CAMPAIGN_ENTITY_STATUS
-        })) : [];
+        // --- 4. CLEAN UP & NORMALIZE DATA ---
+        // Pinterest returns raw numbers (1, 0) for status and micro-dollars. We fix that here.
+        const validCampaigns = Array.isArray(campJson) ? campJson.map(row => {
+            
+            // Fix Status: Map numeric status to string
+            let status = 'Unknown';
+            if (row.CAMPAIGN_ENTITY_STATUS === 1) status = 'Active';
+            else if (row.CAMPAIGN_ENTITY_STATUS === 0) status = 'Paused';
+            else if (row.CAMPAIGN_ENTITY_STATUS === 2) status = 'Archived';
+            else status = String(row.CAMPAIGN_ENTITY_STATUS || 'Unknown');
+
+            // Fix Money: Convert Micros to Dollars (handle missing keys safely)
+            const spend = (row.SPEND_IN_MICRO_DOLLAR || 0) / 1000000;
+            const revenue = (row.TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR || 0) / 1000000;
+            const purchases = row.TOTAL_CONVERSIONS || 0;
+            const clicks = row.TOTAL_CLICKTHROUGH || 0;
+            const impressions = row.TOTAL_IMPRESSION || 0;
+
+            // Return clean object matching your frontend expectations
+            return {
+                id: row.CAMPAIGN_ID,
+                name: row.CAMPAIGN_NAME,
+                status: status, // Now it's a string like "Active"
+                amountSpent: spend,
+                ctr: impressions > 0 ? ((clicks / impressions) * 100).toFixed(2) : 0,
+                addToCarts: 0, // Pinterest API needs specific columns for this, defaulting to 0 for now
+                costPerAddToCart: 0,
+                purchases: purchases,
+                costPerResult: purchases > 0 ? (spend / purchases) : 0,
+                purchaseConversionValue: revenue,
+                purchaseRoas: spend > 0 ? (revenue / spend).toFixed(2) : 0
+            };
+        }) : [];
 
         debugLog.pinterest.status = 'Success';
         return { trend: json || [], campaigns: validCampaigns };
