@@ -807,42 +807,43 @@ export async function GET(request) {
         }
     })(),
 
-    // 🔥 NEW: GRAPHQL FETCH FOR RETURNS & EXCHANGES (SAFE MODE)
+
+// 🔥 NEW: GRAPHQL FETCH FOR RETURNS & EXCHANGES (TAG-BASED + NATIVE)
     (async () => {
         if (!shopifyToken || !shopifyDomain) return null;
         try {
             const cleanDomain = shopifyDomain.replace(/^https?:\/\//, '').replace(/\/$/, '');
             const graphqlUrl = `https://${cleanDomain}/admin/api/2024-07/graphql.json`;
 
-            // FIXED QUERY: Added (first: 5) to 'refunds' to fix the GraphQL error
+            // 1. QUERY UPDATE: Added 'tags' and 'lineItems' to fields.
+            // Added 'tag:exchange' and 'tag:return' to the search filter to catch those specific #C-EX orders.
             const query = `
                 {
-                  orders(first: 50, query: "updated_at:>=${startDate} AND updated_at:<=${endDate} AND (return_status:returned OR return_status:in_progress)") {
+                  orders(first: 50, query: "updated_at:>=${startDate} AND updated_at:<=${endDate} AND (return_status:returned OR return_status:in_progress OR tag:exchange OR tag:return)") {
                     edges {
                       node {
                         id
                         name
                         createdAt
+                        tags
                         customer { displayName }
+                        # Get items for the "Exchange Orders"
+                        lineItems(first: 5) {
+                          nodes {
+                            title
+                            quantity
+                          }
+                        }
+                        # Keep native returns for standard orders
                         returns(first: 10) {
                           nodes {
                             id
                             status
-                            exchangeLineItems(first: 5) {
-                                nodes {
-                                    id 
-                                }
-                            }
                             returnLineItems(first: 10) {
-                                nodes {
-                                    quantity
-                                    returnReason
-                                }
-                            }
-                            refunds(first: 5) { 
-                                nodes {
-                                    id
-                                }
+                              nodes {
+                                quantity
+                                returnReason
+                              }
                             }
                           }
                         }
@@ -862,9 +863,7 @@ export async function GET(request) {
             });
 
             const json = await res.json();
-
-            // Store raw response for debug
-            debugLog.returns.raw = json;
+            debugLog.returns.raw = json; // Keep for debug
 
             if (json.errors) {
                 debugLog.returns.status = `GraphQL Error: ${json.errors[0].message}`;
@@ -872,17 +871,47 @@ export async function GET(request) {
             }
 
             const ordersWithReturns = json.data?.orders?.edges || [];
-
             let returnsList = [];
             let exchangesList = [];
 
             ordersWithReturns.forEach(({ node: order }) => {
+                const tags = order.tags || [];
+                const lowerTags = tags.map(t => t.toLowerCase());
+                
+                // --- STRATEGY 1: TAG-BASED DETECTION (For Corso/App Orders) ---
+                // If the order ITSELF is an exchange (e.g., #C-EX...), capture it directly.
+                if (lowerTags.some(t => t.includes('exchange'))) {
+                    exchangesList.push({
+                        id: order.id,
+                        orderName: order.name,
+                        customer: order.customer?.displayName || 'Guest',
+                        date: order.createdAt,
+                        status: 'Processed', // These are usually new orders
+                        quantity: order.lineItems?.nodes?.reduce((a,b) => a + (b.quantity || 0), 0) || 0,
+                        reasons: tags.join(', '), // Show the tag as the reason
+                        exchangeItems: order.lineItems?.nodes?.map(n => n.title).join(', ') || "Exchange Item"
+                    });
+                    return; // Skip native check for this order to prevent double counting
+                }
+
+                // If the order ITSELF is a tagged return (e.g. #CREW-RETURN)
+                if (lowerTags.some(t => t.includes('return'))) {
+                     returnsList.push({
+                        id: order.id,
+                        orderName: order.name,
+                        customer: order.customer?.displayName || 'Guest',
+                        date: order.createdAt,
+                        status: 'Returned',
+                        quantity: order.lineItems?.nodes?.reduce((a,b) => a + (b.quantity || 0), 0) || 0,
+                        reasons: tags.join(', ')
+                    });
+                    return;
+                }
+
+                // --- STRATEGY 2: NATIVE SHOPIFY RETURNS (Fallback) ---
+                // For standard orders that have a "Return" object attached
                 const returnNodes = order.returns?.nodes || [];
-
                 returnNodes.forEach(ret => {
-                    const isExchange = ret.exchangeLineItems?.nodes?.length > 0;
-
-                    // Flatten data for the table
                     const item = {
                         id: ret.id,
                         orderName: order.name,
@@ -890,16 +919,9 @@ export async function GET(request) {
                         date: order.createdAt,
                         status: ret.status,
                         quantity: ret.returnLineItems?.nodes?.reduce((acc, n) => acc + (n.quantity || 0), 0) || 0,
-                        refundAmount: 0,
                         reasons: ret.returnLineItems?.nodes?.map(r => r.returnReason).join(', ') || 'N/A'
                     };
-
-                    if (isExchange) {
-                        const exchangeItems = "Exchange Item";
-                        exchangesList.push({ ...item, exchangeItems });
-                    } else {
-                        returnsList.push(item);
-                    }
+                    returnsList.push(item);
                 });
             });
 
@@ -911,6 +933,7 @@ export async function GET(request) {
             return { returns: [], exchanges: [] };
         }
     })()
+    
   ]);
 
   // --- MERGE ---
