@@ -1169,6 +1169,116 @@ const CustomChartTooltip = ({ active, payload, label, theme }) => {
   );
 };
 
+
+
+
+// --- NEW COMPONENT: RETURNS & EXCHANGES WIDGET ---
+const ReturnsExchangesWidget = ({ returns, exchanges, theme }) => {
+    // Combine data for the table
+    const allItems = useMemo(() => {
+        const rItems = (returns || []).map(r => ({ ...r, type: 'Return' }));
+        const eItems = (exchanges || []).map(e => ({ ...e, type: 'Exchange' }));
+        return [...rItems, ...eItems].sort((a, b) => new Date(b.date) - new Date(a.date));
+    }, [returns, exchanges]);
+
+    // Prepare Chart Data (Daily Counts)
+    const chartData = useMemo(() => {
+        const dayMap = {};
+        // Iterate through sorted items to populate map
+        allItems.forEach(item => {
+            // Use ISO date string (YYYY-MM-DD) as key for reliable sorting
+            const dateKey = new Date(item.date).toISOString().split('T')[0];
+            const displayDate = new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+            
+            if (!dayMap[dateKey]) dayMap[dateKey] = { name: displayDate, Returns: 0, Exchanges: 0, _sortKey: new Date(item.date).getTime() };
+            
+            if (item.type === 'Return') dayMap[dateKey].Returns += 1;
+            else dayMap[dateKey].Exchanges += 1;
+        });
+
+        // Convert map to array and sort by time
+        return Object.values(dayMap).sort((a, b) => a._sortKey - b._sortKey);
+    }, [allItems]);
+
+    if (allItems.length === 0) return null;
+
+    return (
+        <div className={`grid grid-cols-1 lg:grid-cols-2 gap-6 p-6 rounded-3xl border shadow-sm mb-8
+            ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
+        `}>
+            {/* LEFT: TABLE */}
+            <div className="overflow-hidden flex flex-col">
+                <div className="flex items-center gap-2 mb-4">
+                    <Package className={`w-5 h-5 ${theme === 'cute' ? 'text-purple-500' : 'text-purple-400'}`} />
+                    <h3 className="font-bold">Returns & Exchanges</h3>
+                </div>
+                
+                <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700 flex-1">
+                    <table className="w-full text-left border-collapse text-sm">
+                        <thead className={`text-xs uppercase tracking-wide border-b 
+                            ${theme === 'cute' ? 'bg-purple-50/50 text-purple-900 border-purple-100' : 'bg-gray-50 dark:bg-gray-900 text-gray-500 border-gray-700'}`}>
+                            <tr>
+                                <th className="p-3 pl-4">Order</th>
+                                <th className="p-3">Type</th>
+                                <th className="p-3">Date</th>
+                                <th className="p-3 text-right pr-4">Items</th>
+                            </tr>
+                        </thead>
+                        <tbody className={`${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
+                            {allItems.slice(0, 6).map((item, idx) => (
+                                <tr key={`${item.id}-${idx}`} className="border-b last:border-0 border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                                    <td className="p-3 pl-4 font-mono font-bold text-xs">{item.orderName}</td>
+                                    <td className="p-3">
+                                        <span className={`px-2 py-1 rounded-full text-[10px] uppercase font-bold
+                                            ${item.type === 'Exchange' 
+                                                ? (theme === 'cute' ? 'bg-teal-100 text-teal-700' : 'bg-blue-100 text-blue-700') 
+                                                : (theme === 'cute' ? 'bg-orange-100 text-orange-700' : 'bg-red-100 text-red-700')}
+                                        `}>
+                                            {item.type}
+                                        </span>
+                                    </td>
+                                    <td className="p-3 text-xs">{new Date(item.date).toLocaleDateString()}</td>
+                                    <td className="p-3 text-right pr-4 font-mono text-xs">{item.quantity}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {allItems.length === 0 && <div className="p-4 text-center text-gray-400 text-xs">No returns found in this period.</div>}
+                </div>
+            </div>
+
+            {/* RIGHT: CHART */}
+            <div className="min-h-[250px] flex flex-col">
+                <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-bold text-sm text-gray-500 uppercase">Volume Over Time</h3>
+                    <div className="flex gap-2 text-[10px]">
+                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-400"></span> Returns</span>
+                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-400"></span> Exchanges</span>
+                    </div>
+                </div>
+                <div className="flex-1 w-full min-h-[200px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={chartType === 'line' ? [] : chartData}> {/* Reuse existing chart logic or simplified */}
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'cute' ? '#fce7f3' : '#374151'} opacity={0.5} />
+                            <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 10, fill: '#9CA3AF'}} />
+                            <Tooltip 
+                                contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)' }}
+                                cursor={{fill: theme === 'cute' ? '#fdf2f8' : '#1f2937'}}
+                            />
+                            <Bar dataKey="Returns" stackId="a" fill={theme === 'cute' ? '#F87171' : '#EF4444'} radius={[0, 0, 4, 4]} barSize={20} />
+                            <Bar dataKey="Exchanges" stackId="a" fill={theme === 'cute' ? '#2DD4BF' : '#3B82F6'} radius={[4, 4, 0, 0]} barSize={20} />
+                        </BarChart>
+                    </ResponsiveContainer>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+
+
+
+
 export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -1189,10 +1299,11 @@ export default function Home() {
   });
     
   const [chartType, setChartType] = useState('bar'); 
-  const [apiData, setApiData] = useState({ 
+const [apiData, setApiData] = useState({ 
       trend: [], 
       campaigns: { facebook: [], google: [], pinterest: [], klaviyoCampaigns: [], klaviyoFlows: [], klaviyoDiagnostics: {} }, 
-      shopify: { summary: { sessions: 0, purchases: 0, revenue: 0, atc: 0 }, orders: [] },
+      // Update shopify structure to include returns/exchanges arrays
+      shopify: { summary: { sessions: 0, purchases: 0, revenue: 0, atc: 0 }, orders: [], returns: [], exchanges: [] },
       debug: null, 
       dateRange: {} 
   });
@@ -1620,6 +1731,15 @@ export default function Home() {
                         <ShopifyOrdersTable orders={apiData.shopify.orders} theme={theme} />
                       </div>
                   )}
+
+
+                  {/* 🔥 NEW: RETURNS & EXCHANGES WIDGET (INSERT HERE) */}
+                  <ReturnsExchangesWidget 
+                      returns={apiData.shopify?.returns} 
+                      exchanges={apiData.shopify?.exchanges} 
+                      theme={theme} 
+                  />
+                    
 
                   <div className={`p-6 rounded-3xl border shadow-sm ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center space-x-2 mb-6"><Facebook className={`w-5 h-5 ${theme === 'cute' ? 'text-blue-500' : 'text-blue-600'}`} /><h3 className="font-bold">Facebook Ads</h3></div>
