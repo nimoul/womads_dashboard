@@ -1186,15 +1186,20 @@ const CustomChartTooltip = ({ active, payload, label, theme }) => {
 
 
 
-
-// --- UPDATED RETURNS & EXCHANGES WIDGET (ALWAYS VISIBLE + DEBUG) ---
+// --- UPDATED RETURNS & EXCHANGES WIDGET (FIXED VIEW MORE + CHART COLORS) ---
 const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
+    // 1. State for View More toggle
+    const [isExpanded, setIsExpanded] = useState(false);
+
     // Combine data for the table
     const allItems = useMemo(() => {
         const rItems = (returns || []).map(r => ({ ...r, type: 'Return' }));
         const eItems = (exchanges || []).map(e => ({ ...e, type: 'Exchange' }));
         return [...rItems, ...eItems].sort((a, b) => new Date(b.date) - new Date(a.date));
     }, [returns, exchanges]);
+
+    // 2. Logic to show only 5 or ALL items
+    const visibleItems = isExpanded ? allItems : allItems.slice(0, 5);
 
     // Prepare Chart Data (Daily Counts)
     const chartData = useMemo(() => {
@@ -1211,8 +1216,6 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
         return Object.values(dayMap).sort((a, b) => a._sortKey - b._sortKey);
     }, [allItems]);
 
-    // 🔥 FIX: Removed the "return null" check so widget is always visible
-
     return (
         <div className={`grid grid-cols-1 lg:grid-cols-2 gap-6 p-6 rounded-3xl border shadow-sm mb-8
             ${theme === 'cute' ? 'bg-white border-pink-100' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}
@@ -1222,6 +1225,7 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
                 <div className="flex items-center gap-2 mb-4">
                     <Package className={`w-5 h-5 ${theme === 'cute' ? 'text-purple-500' : 'text-purple-400'}`} />
                     <h3 className="font-bold">Returns & Exchanges</h3>
+                    <span className="ml-auto text-xs text-gray-400 font-mono">Total: {allItems.length}</span>
                 </div>
                 
                 <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700 flex-1 min-h-[150px]">
@@ -1232,14 +1236,14 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
                                 <th className="p-3 pl-4">Order</th>
                                 <th className="p-3">Type</th>
                                 <th className="p-3">Date</th>
-                                <th className="p-3 text-right pr-4">Items</th>
+                                <th className="p-3 text-right pr-4">Reason/Items</th>
                             </tr>
                         </thead>
                         <tbody className={`${theme === 'cute' ? 'text-gray-600' : 'text-gray-700 dark:text-gray-300'}`}>
-                            {allItems.length === 0 ? (
+                            {visibleItems.length === 0 ? (
                                 <tr><td colSpan={4} className="p-6 text-center text-gray-400 text-xs">No returns or exchanges found.</td></tr>
                             ) : (
-                                allItems.slice(0, 6).map((item, idx) => (
+                                visibleItems.map((item, idx) => (
                                     <tr key={`${item.id}-${idx}`} className="border-b last:border-0 border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
                                         <td className="p-3 pl-4 font-mono font-bold text-xs">{item.orderName}</td>
                                         <td className="p-3">
@@ -1252,7 +1256,9 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
                                             </span>
                                         </td>
                                         <td className="p-3 text-xs">{new Date(item.date).toLocaleDateString()}</td>
-                                        <td className="p-3 text-right pr-4 font-mono text-xs">{item.quantity}</td>
+                                        <td className="p-3 text-right pr-4 text-xs max-w-[150px] truncate" title={item.reasons}>
+                                            {item.type === 'Exchange' ? item.exchangeItems : item.reasons}
+                                        </td>
                                     </tr>
                                 ))
                             )}
@@ -1260,7 +1266,25 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
                     </table>
                 </div>
 
-                {/* 🔥 ADDED: Debug Inspector inside the widget */}
+                {/* 3. SHOW MORE BUTTON */}
+                {allItems.length > 5 && (
+                    <div className="pt-4 flex justify-center">
+                        <button 
+                            onClick={() => setIsExpanded(!isExpanded)}
+                            className={`flex items-center gap-1 text-xs font-bold uppercase tracking-wider transition-colors
+                                ${theme === 'cute' ? 'text-purple-400 hover:text-purple-600' : 'text-gray-500 hover:text-gray-300'}
+                            `}
+                        >
+                            {isExpanded ? (
+                                <>Show Less <ChevronUp className="w-3 h-3" /></>
+                            ) : (
+                                <>Show {allItems.length - 5} More <ChevronDown className="w-3 h-3" /></>
+                            )}
+                        </button>
+                    </div>
+                )}
+
+                {/* Debug Inspector */}
                 {ENABLE_DEBUG_MODE && debug && (
                     <div className="mt-4">
                          <ApiInspector 
@@ -1275,7 +1299,7 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
                 )}
             </div>
 
-            {/* RIGHT: CHART */}
+            {/* RIGHT: CHART (Fixed Stacking) */}
             <div className="min-h-[250px] flex flex-col">
                 <div className="flex items-center justify-between mb-4">
                     <h3 className="font-bold text-sm text-gray-500 uppercase">Volume Over Time</h3>
@@ -1293,8 +1317,9 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
                                 contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)' }}
                                 cursor={{fill: theme === 'cute' ? '#fdf2f8' : '#1f2937'}}
                             />
-                            <Bar dataKey="Returns" stackId="a" fill={theme === 'cute' ? '#F87171' : '#EF4444'} radius={[0, 0, 4, 4]} barSize={20} />
-                            <Bar dataKey="Exchanges" stackId="a" fill={theme === 'cute' ? '#2DD4BF' : '#3B82F6'} radius={[4, 4, 0, 0]} barSize={20} />
+                            {/* REMOVED stackId to allow side-by-side rendering for better color visibility */}
+                            <Bar dataKey="Returns" fill={theme === 'cute' ? '#F87171' : '#EF4444'} radius={[4, 4, 0, 0]} barSize={12} />
+                            <Bar dataKey="Exchanges" fill={theme === 'cute' ? '#2DD4BF' : '#3B82F6'} radius={[4, 4, 0, 0]} barSize={12} />
                         </BarChart>
                     </ResponsiveContainer>
                 </div>
@@ -1302,8 +1327,6 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
         </div>
     );
 };
-
-
 
 export default function Home() {
   const [mounted, setMounted] = useState(false);
@@ -1495,7 +1518,7 @@ export default function Home() {
       return sums;
   }, [apiData]);
 
-  // CALCULATE TOP CARDS: SUM OF THE VISIBLE PLATFORM CARDS (SHOPIFY EXCLUDED)
+  // CALCULATE TOP CARDS
   const totals = useMemo(() => {
     let s = 0;
     let r = 0;
@@ -1531,22 +1554,30 @@ export default function Home() {
         c += (platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoFlows.orders);
     }
 
-    // Explicitly Exclude Shopify from blended totals as requested
-    // No Shopify data added here.
-
     const roas = paidSpend > 0 ? (paidRevenue / paidSpend).toFixed(2) : 0;
+
+    // 🔥🔥 NEW: CALCULATE RETURN RATE 🔥🔥
+    const totalReturnsCount = (apiData.shopify?.returns?.length || 0) + (apiData.shopify?.exchanges?.length || 0);
+    const shopifyPurchases = apiData.shopify?.summary?.purchases || 0;
+    
+    // Formula: (Total Returns + Exchanges) / Total Shopify Purchases
+    const returnRate = shopifyPurchases > 0 
+        ? ((totalReturnsCount / shopifyPurchases) * 100).toFixed(1) 
+        : 0;
 
     return { 
         spend: s, 
         revenue: r, 
         roas, 
         conversions: c, 
+        // Pass the calculated rate out
+        returnRate,
         spendGrowth: calculateGrowth(processedData, 'spend'), 
         revGrowth: calculateGrowth(processedData, 'revenue'), 
         roasGrowth: calculateRoasGrowth(processedData), 
         convGrowth: calculateGrowth(processedData, 'conversions') 
     };
-  }, [platformTotals, processedData, toggles]);
+  }, [platformTotals, processedData, toggles, apiData]); // Added apiData to dependency array
 
 
   const toggleTheme = () => { const newTheme = theme === 'light' ? 'dark' : (theme === 'dark' ? 'cute' : 'light'); setTheme(newTheme); localStorage.setItem('dashboard_theme', newTheme); };
@@ -1651,11 +1682,23 @@ export default function Home() {
           ) : (
             <>
               {/* MAIN METRIC CARDS (BLENDED - NO SHOPIFY) */}
-              <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-8">
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 md:gap-6 mb-8">
                 <MetricCard title="Total Spend" value={formatCurrency(totals.spend)} change={totals.spendGrowth} isPositive={true} icon={DollarSign} subValue="Ad Spend" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Total Revenue" value={formatCurrency(totals.revenue)} change={totals.revGrowth} isPositive={totals.revGrowth > 0} icon={CreditCard} subValue="Revenue" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Global ROAS" value={`${totals.roas}x`} change={totals.roasGrowth} isPositive={totals.roasGrowth > 0} icon={Target} subValue="ROAS (Paid)" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
                 <MetricCard title="Purchases" value={totals.conversions} change={totals.convGrowth} isPositive={totals.convGrowth > 0} icon={ShoppingCart} subValue="Orders" timeLabel={getTimeLabel(timeRange)} compareLabel={getCompareLabel(timeRange)} theme={theme} />
+                
+                {/* 🔥 NEW RETURN RATE CARD */}
+                <MetricCard 
+                    title="Return Rate" 
+                    value={`${totals.returnRate}%`} 
+                    isPositive={Number(totals.returnRate) < 10} // Green if under 10%, red if over
+                    icon={ArrowUpDown} 
+                    subValue="Of Orders" 
+                    timeLabel={getTimeLabel(timeRange)} 
+                    compareLabel="Returns + Exchanges"
+                    theme={theme} 
+                />
               </div>
 
               {/* INDIVIDUAL PLATFORM SUMMARY CARDS - WITH BRANDED COLORS */}
