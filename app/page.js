@@ -1327,7 +1327,61 @@ const ReturnsExchangesWidget = ({ returns, exchanges, theme, debug }) => {
     );
 };
 
+// ==============================================================================
+// 1. MISSING COMPONENT DEFINITION (Must be ABOVE the Home function)
+// ==============================================================================
+const DetailedReturnCard = ({ totalOrders, returnCount, exchangeCount, theme }) => {
+  // Calculate Rates safely to avoid division by zero
+  const returnRate = totalOrders > 0 ? ((returnCount / totalOrders) * 100).toFixed(1) : 0;
+  const exchangeRate = totalOrders > 0 ? ((exchangeCount / totalOrders) * 100).toFixed(1) : 0;
 
+  return (
+    <div className={`p-5 rounded-3xl border shadow-sm transition-all relative overflow-hidden flex flex-col justify-between
+        ${theme === 'cute' 
+          ? 'bg-white border-pink-100 shadow-pink-100/50' 
+          : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700'
+        }
+    `}>
+        {/* Header */}
+        <div className="flex items-center gap-3 mb-4">
+            <div className={`p-2.5 rounded-2xl ${theme === 'cute' ? 'bg-rose-100 text-rose-500' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}`}>
+                <ArrowUpDown className="w-5 h-5" />
+            </div>
+            <div>
+                <p className={`text-xs font-bold uppercase tracking-wider ${theme === 'cute' ? 'text-gray-400' : 'text-gray-400'}`}>Return & Exchange Health</p>
+                <h3 className={`text-lg font-black ${theme === 'cute' ? 'text-gray-800' : 'text-gray-900 dark:text-white'}`}>
+                    {totalOrders} <span className="text-xs font-medium text-gray-400 font-sans">Total Orders</span>
+                </h3>
+            </div>
+        </div>
+
+        {/* Breakdown Grid */}
+        <div className="grid grid-cols-2 gap-3">
+            {/* Returns */}
+            <div className={`p-3 rounded-2xl border flex flex-col items-center justify-center
+                ${theme === 'cute' ? 'bg-red-50/50 border-red-100' : 'bg-gray-50 dark:bg-gray-900/50 border-gray-200 dark:border-gray-700'}
+            `}>
+                 <span className={`text-[10px] uppercase font-bold mb-1 ${theme === 'cute' ? 'text-red-400' : 'text-red-500'}`}>Returns</span>
+                 <div className="text-xl font-bold text-gray-700 dark:text-gray-200">{returnRate}%</div>
+                 <div className="text-[10px] text-gray-400 font-mono">{returnCount} Orders</div>
+            </div>
+
+            {/* Exchanges */}
+            <div className={`p-3 rounded-2xl border flex flex-col items-center justify-center
+                ${theme === 'cute' ? 'bg-teal-50/50 border-teal-100' : 'bg-gray-50 dark:bg-gray-900/50 border-gray-200 dark:border-gray-700'}
+            `}>
+                 <span className={`text-[10px] uppercase font-bold mb-1 ${theme === 'cute' ? 'text-teal-500' : 'text-blue-500'}`}>Exchanges</span>
+                 <div className="text-xl font-bold text-gray-700 dark:text-gray-200">{exchangeRate}%</div>
+                 <div className="text-[10px] text-gray-400 font-mono">{exchangeCount} Orders</div>
+            </div>
+        </div>
+    </div>
+  );
+};
+
+// ==============================================================================
+// 2. MAIN HOME FUNCTION
+// ==============================================================================
 export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -1551,7 +1605,7 @@ export default function Home() {
     if (toggles.klaviyo) { 
         // Klaviyo sum of Campaigns + Flows
         r += (platformTotals.klaviyoCampaigns.revenue + platformTotals.klaviyoFlows.revenue);
-        c += (platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoFlows.orders);
+        c += (platformTotals.klaviyoCampaigns.orders + platformTotals.klaviyoCampaigns.orders);
     }
 
     const roas = paidSpend > 0 ? (paidRevenue / paidSpend).toFixed(2) : 0;
